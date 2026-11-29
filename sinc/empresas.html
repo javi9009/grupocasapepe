@@ -252,6 +252,7 @@ aside.cesta .gran i{font-style:normal;font-family:'Oswald';font-weight:700;font-
 </div>
 
 <script src="tel-pais.js"></script>
+<script src="https://grupocasapepe.netlify.app/cotiza/tarifas.js"></script>
 <script>
 (function(){
 'use strict';
@@ -284,9 +285,10 @@ var S={
   espacio:null, oficina:'',
   abSi:null, ab:{}, abTexto:'', abPasillo:'comida', /* carta_id -> {cant, modo} */
   extras:{},                    /* id -> horas */
+  ruta:'',                      /* circuito de la guía durante el traslado */
   ficha:null                    /* {que, id} */
 };
-var CAT={transportes:[],exps:[],espacios:[],extras:[],reglas:{},carta:[],horas:[]};
+var CAT={transportes:[],exps:[],espacios:[],extras:[],reglas:{},carta:[],horas:[],tarifas:[],rutas:[]};
 var TOKEN=(function(){ try{ return new URLSearchParams(location.search).get('t')||''; }catch(_){ return ''; } })();
 var VOLVIO=false, YACERRADA=false;
 /* PRIMERO QUÉ QUIEREN, LUEGO CÓMO LLEGAN. Javi, 21-nov-2026: «pon primero
@@ -315,10 +317,15 @@ function horasViaje(){
   var d=m(S.regresoHora)-m(S.recogidaHora); if(d<0) d+=1440;
   return Math.ceil(d/60);
 }
-function precioVeh(v,horas){
-  var h=Math.max(horas||Number(v.horas_incluidas), Number(v.horas_incluidas));
-  return Number(v.precio_base) + Math.max(0,h-Number(v.horas_incluidas))*Number(v.precio_hora_extra);
+/* EL PRECIO DEL VEHÍCULO SALE DE SU TARIFARIO. Javi, 29-nov-2026: la tabla
+   de Capital Bus por horas y por tipo de día. La cuenta vive en
+   /cotiza/tarifas.js, la misma que usa el cotizador de Capital Bus. */
+function tarifaVeh(v,horas){
+  if(window.CPTarifa) return CPTarifa.precio(v,horas,S.fecha1,CAT.tarifas);
+  var inc=Number(v.horas_incluidas), h=Math.max(horas||inc, inc);
+  return {precio:Number(v.precio_base)+Math.max(0,h-inc)*Number(v.precio_hora_extra), horas:h, dia:'semana'};
 }
+function precioVeh(v,horas){ return tarifaVeh(v,horas).precio; }
 function expElegida(){
   if(!S.exp) return null;
   var r=null; CAT.exps.forEach(function(x){
@@ -338,15 +345,16 @@ function lineas(){
   CAT.transportes.forEach(function(v){
     if(!S.transpSi) return;
     var u=Number(S.veh[v.id]||0); if(!u) return;
-    var hh=Math.max(h||Number(v.horas_incluidas), Number(v.horas_incluidas));
-    var pu=precioVeh(v,h);
-    L.push({g:'Transporte',n:v.nombre+' · '+hh+' h',q:u+' × '+$$(pu),imp:u*pu});
+    var t=tarifaVeh(v,h);
+    if(t.porCotizar){ L.push({g:'Transporte',n:v.nombre,q:u+' · por cotizar',imp:null}); return; }
+    L.push({g:'Transporte',n:v.nombre+' · '+t.horas+' h'+(t.dia==='finde'?' · fin de semana':''),
+            q:u+' × '+$$(t.precio),imp:u*t.precio});
   });
   /* El recorrido con guía no cuesta: Javi, 21-nov-2026, «es sólo considerar
      una nueva ruta». Una línea en cero, no un «por cotizar» -eso diría que
      hay un precio por saber y mandaría al cliente a esperar un número-. */
-  if(S.transpSi && S.recorrido) L.push({g:'Transporte',n:'Recorrido turístico con guía',
-                          q:'Sin costo · es otra ruta',imp:0});
+  if(S.transpSi && S.recorrido) L.push({g:'Transporte',n:'Guía durante el traslado (audioguía)'+
+                          (S.ruta?' · '+S.ruta:''), q:'Sin costo · es otra ruta',imp:0});
 
   var e=expElegida();
   if(e){
@@ -644,7 +652,7 @@ function pDonde(){
               (x.alias&&x.alias!==x.nombre?'<div class="mini">'+esc(x.alias)+'</div>':'')+
               '<div class="mini">'+esc(sedeNombre(x.sede))+'</div></div>'+
             '<div class="pie">'+
-              '<button type="button" class="btn sm" data-lot="'+esc(x.nombre)+'">'+
+              '<button type="button" class="btn sm" data-lot="'+esc(x.nombre)+'" data-lotid="'+esc(x.id)+'">'+
               (S.lugarOtro===x.nombre?'Elegido ✓':'Este nos sirve')+'</button>'+
               '<button type="button" class="btn fan sm" data-ficha="esp:'+esc(x.id)+'">Ver ficha</button>'+
             '</div></div>';
@@ -834,8 +842,10 @@ function pHorario(){
           '><em>'+v.capacidad+' lugares</em></div>'+
         '<div class="cu"><div class="nom">'+esc(v.nombre)+'</div>'+
           '<div class="mini">'+esc(v.frase||'')+'</div>'+
-          '<div class="pre">'+$$(precioVeh(v,hv))+' <span>sin IVA'+
-            (hv?'':' · '+v.horas_incluidas+' h')+'</span></div></div>'+
+          (function(){ var t=tarifaVeh(v,hv);
+            if(t.porCotizar) return '<div class="pre">Por cotizar <span>te pasamos el precio</span></div>';
+            return '<div class="pre">'+$$(t.precio)+' <span>sin IVA · '+t.horas+' h'+
+              (t.dia==='finde'?' · fin de semana':'')+'</span></div>'; })()+'</div>'+
         '<div class="pie">'+
           '<div class="cont"><button type="button" data-vm="'+v.id+'">−</button>'+
           '<span>'+u+'</span><button type="button" class="mas" data-vp="'+v.id+'">+</button></div>'+
@@ -844,9 +854,14 @@ function pHorario(){
     }).join('')+'</div>';
   if(lug>0 && lug<S.personas) h+='<div class="nota roja">Con lo elegido caben <b>'+lug+
     '</b> y son <b>'+S.personas+'</b>. Falta transporte.</div>';
+  /* LA GUÍA DURANTE EL TRASLADO. Javi, 29-nov-2026: «añade la opción de
+     audioguía, que es la que ya tienes en el checkbox, pero pon guía durante
+     el traslado, y mete el mapa de las rutas para que vean qué itinerario
+     pudieran escoger». Se elige el circuito; sin costo, es otra ruta. */
   h+='<label class="mini" style="display:block;margin-top:13px">'+
     '<input type="checkbox" id="f_recorr" style="width:auto"'+(S.recorrido?' checked':'')+'> '+
-    'Quiero recorrido turístico con guía <b>(sin costo)</b></label>';
+    'Quiero <b>guía durante el traslado (audioguía)</b> · sin costo</label>';
+  if(S.recorrido) h+=rutasHTML();
   return h+'</div></section>';
 }
 /* LA RECOGIDA SE PROPONE SOLA. Javi, 21-nov-2026: «la hora de recogida del
@@ -854,6 +869,22 @@ function pHorario(){
    actividad. Ya tienes el horario de inicio bien porque ellos lo pusieron o
    porque nosotros lo fijamos por las luchas».
    Se propone, no se impone: si ya pusieron una hora a mano, no se toca. */
+function rutasHTML(){
+  var R=CAT.rutas||[]; var mapa=regla('mapa_rutas_url','');
+  var h='<div style="margin-top:12px">'+
+    (mapa?'<a href="'+esc(mapa)+'" target="_blank" rel="noopener"><img src="'+esc(mapa)+'" alt="Mapa de los circuitos" '+
+      'style="width:100%;border-radius:12px;border:1px solid var(--linea);display:block"></a>':'')+
+    '<div class="mini" style="margin:10px 0 6px">¿Qué itinerario les gustaría?</div><div class="ops">';
+  R.forEach(function(r){
+    h+='<button type="button" class="op'+(S.ruta===r.nombre?' on':'')+'" data-ruta="'+esc(r.nombre)+'">'+
+      '<b><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:'+esc(r.color||'#999')+
+      ';margin-right:6px"></span>'+esc(r.nombre)+'</b><span class="mini">'+esc((r.paradas||[]).slice(0,6).join(' · '))+
+      ((r.paradas||[]).length>6?' …':'')+'</span></button>';
+  });
+  h+='<button type="button" class="op'+(S.ruta==='A la medida'?' on':'')+'" data-ruta="A la medida">'+
+    '<b>A la medida</b><span class="mini">Nos dicen por dónde y armamos la ruta.</span></button>';
+  return h+'</div></div>';
+}
 function proponHoras(){
   if(!S.horaIni) return;
   if(!S.recogidaHora) S.recogidaHora = masMin(S.horaIni,-60);
@@ -903,7 +934,7 @@ function tramos(){
     T.push({h:S.recogidaHora,t:'Los recogemos',d:S.recogida||'Punto por definir',p:4});
     var veh=CAT.transportes.filter(function(v){return Number(S.veh[v.id]||0)>0;})
             .map(function(v){ return S.veh[v.id]+' × '+v.nombre; }).join(', ');
-    T.push({h:'',t:'Traslado'+(S.recorrido?' con recorrido turístico':''),
+    T.push({h:'',t:'Traslado'+(S.recorrido?' con guía durante el traslado'+(S.ruta?' ('+S.ruta+')':''):''),
             d:veh||'Transporte por definir',p:4});
   }else{
     T.push({h:ini,t:'Llegan por su cuenta',d:sitio,p:4});
@@ -1127,12 +1158,33 @@ function fichaHtml(){
   }
   if(que==='veh'){
     if(o.descripcion) h+='<p style="margin:0">'+esc(o.descripcion)+'</p>';
+    var tt=(CAT.tarifas||[]).filter(function(t){ return t.transporte_id===o.id; });
     h+='<div class="datos">'+
-      '<div><em>Lugares</em><strong>'+o.capacidad+'</strong></div>'+
+      '<div><em>Lugares</em><strong>'+esc(o.capacidad_texto||o.capacidad)+'</strong></div>'+
       '<div><em>Unidades</em><strong>'+o.unidades+'</strong></div>'+
-      '<div><em>Primeras horas</em><strong>'+o.horas_incluidas+' h · '+$$(o.precio_base)+'</strong></div>'+
-      '<div><em>Hora extra</em><strong>'+$$(o.precio_hora_extra)+'</strong></div></div>'+
-      '<div class="mini">Precios sin IVA, pensados para la Ciudad de México.</div>';
+      (o.por_cotizar ? '<div><em>Precio</em><strong>Por cotizar</strong></div>'
+       : tt.length ? ''
+       : ('<div><em>Primeras horas</em><strong>'+o.horas_incluidas+' h · '+$$(o.precio_base)+'</strong></div>'+
+          '<div><em>Hora extra</em><strong>'+$$(o.precio_hora_extra)+'</strong></div>'))+'</div>';
+    if(o.incluye && o.incluye.length) h+='<div class="mini">Incluye: '+esc([].concat(o.incluye).join(' · '))+'</div>';
+    if(o.notas) h+='<div class="mini">'+esc(o.notas)+'</div>';
+    /* LA TABLA ENTERA. Si el precio sale de un tarifario, se enseña tal cual:
+       de lunes a jueves y de viernes a domingo y festivos. */
+    if(tt.length){
+      var hs={}; tt.forEach(function(t){ hs[t.horas]=hs[t.horas]||{}; hs[t.horas][t.dia_tipo]=t.precio; });
+      h+='<table style="width:100%;border-collapse:collapse;font-size:13.5px"><tr>'+
+        '<th style="text-align:left;padding:4px 0">Tiempo</th><th style="text-align:right">Lun a jue</th>'+
+        '<th style="text-align:right">Vie a dom y festivos</th></tr>'+
+        Object.keys(hs).map(Number).sort(function(a,b){return a-b;}).map(function(k,i){
+          return '<tr style="border-top:1px solid var(--linea)"><td style="padding:4px 0">'+
+            (i===0?'Traslado o recorrido de hasta '+k+' h':k+' horas')+'</td>'+
+            '<td style="text-align:right">'+(hs[k].semana!=null?$$(hs[k].semana):'—')+'</td>'+
+            '<td style="text-align:right">'+(hs[k].finde!=null?$$(hs[k].finde):'—')+'</td></tr>'; }).join('')+
+        '<tr style="border-top:1px solid var(--linea)"><td style="padding:4px 0">Hora extra</td>'+
+          '<td style="text-align:right">'+$$(o.precio_hora_extra)+'</td>'+
+          '<td style="text-align:right">'+$$(o.precio_hora_extra_finde||o.precio_hora_extra)+'</td></tr></table>';
+    }
+    h+='<div class="mini">Precios sin IVA, pensados para la Ciudad de México.</div>';
   }
   if(que==='esp'){
     if(o.alias && o.alias!==o.nombre)
@@ -1256,7 +1308,9 @@ function cablea(){
     };
     if(id==='f_recH'||id==='f_regH') el.onchange=function(){ pinta(); };
   });
-  var rc=$('f_recorr'); if(rc) rc.onchange=function(){ S.recorrido=rc.checked; pintaCesta(); };
+  var rc=$('f_recorr'); if(rc) rc.onchange=function(){ S.recorrido=rc.checked; if(!S.recorrido) S.ruta=''; pinta(); };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-ruta]'),function(b){
+    b.onclick=function(){ S.ruta=b.getAttribute('data-ruta'); pinta(); };});
 
   Array.prototype.forEach.call(document.querySelectorAll('[data-vp]'),function(b){
     b.onclick=function(){ var v=CAT.transportes.filter(function(x){return x.id===b.getAttribute('data-vp');})[0];
@@ -1270,9 +1324,17 @@ function cablea(){
     b.onclick=function(){ if(b.disabled) return;
       S.lugarModo=b.getAttribute('data-lm');
       if(S.lugarModo!=='otro_espacio' && S.lugarModo!=='cliente') S.lugarOtro='';
-      pinta(); };});
+      /* Volver al sitio de siempre suelta el espacio elegido a mano: si no, la
+         carta seguiría siendo la del otro lugar. */
+      if(S.lugarModo!=='otro_espacio') S.espacio=null;
+      cargaCarta().then(pinta); };});
+  /* ELEGIR OTRO LUGAR ES ELEGIR SU COCINA. Javi, 29-nov-2026: «cuando
+     seleccionamos como otro lugar La Cósmica no nos aparece la opción de
+     escoger los alimentos». El botón apuntaba el nombre pero no el espacio, y
+     la carta se busca por el espacio: se quedaba sin casa y sin menú. */
   Array.prototype.forEach.call(document.querySelectorAll('[data-lot]'),function(b){
-    b.onclick=function(){ S.lugarOtro=b.getAttribute('data-lot'); S.lugarModo='otro_espacio'; pinta(); };});
+    b.onclick=function(){ S.lugarOtro=b.getAttribute('data-lot'); S.lugarModo='otro_espacio';
+      S.espacio=b.getAttribute('data-lotid')||null; cargaCarta().then(pinta); };});
   Array.prototype.forEach.call(document.querySelectorAll('[data-ts]'),function(b){
     b.onclick=function(){ S.transpSi=b.getAttribute('data-ts')==='1';
       if(!S.transpSi){ S.veh={}; S.recorrido=false; S.modo='directo'; }
@@ -1371,7 +1433,7 @@ async function rehidrata(){
     S.exp=p.experiencia||null;
     S.recogida=(p.recogida&&p.recogida.dir)||''; S.recogidaHora=(p.recogida&&p.recogida.hora)||'';
     S.regreso=(p.regreso&&p.regreso.dir)||'';   S.regresoHora=(p.regreso&&p.regreso.hora)||'';
-    S.recorrido=!!p.recorrido_turistico;
+    S.recorrido=!!p.recorrido_turistico; S.ruta=p.recorrido_ruta||'';
     S.veh={}; (p.transportes||[]).forEach(function(v){ S.veh[v.id]=Number(v.unidades)||0; });
     S.transpSi=(p.transportes||[]).length>0 || !!S.recogida;
     S.ab={}; (p.ab||[]).forEach(function(x){ S.ab[x.carta_id]={cant:Number(x.cant)||0, modo:x.modo||'persona'}; });
@@ -1420,6 +1482,7 @@ async function envia(b){
     recogida:{dir:(S.transpSi?S.recogida:''), hora:(S.transpSi?(S.recogidaHora||null):null)},
     regreso:{dir:(S.transpSi?S.regreso:''), hora:(S.transpSi?(S.regresoHora||null):null)},
     recorrido_turistico:!!(S.transpSi && S.recorrido),
+    recorrido_ruta:(S.transpSi && S.recorrido && S.ruta) ? S.ruta : null,
     transportes:(S.transpSi?Object.keys(S.veh).map(function(k){ return {id:k, unidades:S.veh[k]}; }):[]),
     experiencia:S.exp||null,
     espacio_id:null,
@@ -1472,7 +1535,7 @@ async function cargaCarta(){
   /* 2. Si se hace donde siempre, el espacio enganchado a la ficha: la Noche
         Mexicana se da en La Cósmica, y la carta que sale es la de La Cósmica.
         Javi, 21-nov-2026. */
-  if(!hid && S.lugarModo!=='cliente'){
+  if(!hid && S.lugarModo==='preasignado'){
     var ex=expElegida();
     if(ex && ex.espacio_carta!==false) hid=ex.hotel_id||null;
   }
@@ -1488,8 +1551,11 @@ async function cargaCarta(){
     api('op_extras_catalogo?select=*&activo=eq.true&corporativo=eq.true&order=orden'),
     api('corp_reglas?select=clave,valor'),
     /* Las horas con las que de verdad se programa cada experiencia. */
-    api('v_corp_exp_horas?select=*')
+    api('v_corp_exp_horas?select=*'),
+    api('corp_rutas?select=nombre,color,paradas&activo=eq.true&order=orden'),
+    window.CPTarifa ? CPTarifa.carga(SB,KEY) : Promise.resolve([])
   ]);
+  CAT.rutas=res[6]||[]; CAT.tarifas=res[7]||[];
   CAT.transportes=res[0]||[]; CAT.exps=res[1]||[]; CAT.espacios=res[2]||[]; CAT.extras=res[3]||[];
   (res[4]||[]).forEach(function(r){ CAT.reglas[r.clave]=r.valor; });
   CAT.horas=res[5]||[];
