@@ -147,7 +147,7 @@
       c('portada_url','Foto de portada (URL)')+c('mapa_url','Mapa de rutas (URL)')+'</div>'+
       '<div class="fld" style="margin-top:10px"><label>Texto de bienvenida</label><textarea data-mk="intro" rows="3">'+esc(CZ.intro||'')+'</textarea></div>'+
       '<div class="fld" style="margin-top:10px"><label>Tipos de evento (uno por línea)</label><textarea data-mk="tipos_evento" rows="4">'+esc((CZ.tipos_evento||[]).join('\n'))+'</textarea></div>'+
-      '<label class="mini" style="display:block;margin-top:8px"><input type="checkbox" data-mk="complementos"'+(CZ.complementos?' checked':'')+'> Ofrecer experiencias en la ciudad como complemento</label>'+
+      '<label class="mini" style="display:block;margin-top:8px"><input type="checkbox" data-mk="complementos"'+(CZ.complementos?' checked':'')+'> Sumar nuestras experiencias en la ciudad a «Visitas y shows»</label>'+
       '<div style="margin-top:12px"><button class="btn sm" data-mguarda="1">Guardar</button></div></div>';
   }
 
