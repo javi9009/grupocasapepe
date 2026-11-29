@@ -76,7 +76,7 @@
         '<div id="lin-'+c.id+'"></div></div>';
     }).join('');
   }
-  var TIPOS=[['tematica','A bordo (temática / tour)'],['atraccion','Atracción'],['vip','Extra VIP']];
+  var TIPOS=[['tematica','A bordo (temática / tour)'],['atraccion','Visita o show'],['vip','Extra VIP']];
   function vProd(){
     var h='<div class="mini" style="margin-bottom:10px">Sin precio, el cliente lo ve «por cotizar» y no suma. Marca «sin lugar» cuando el tour es la ruta: no hay a dónde llegar.</div>'+
       '<button class="btn sm" data-pnuevo="1" style="margin-bottom:12px">＋ Nuevo producto</button>';
