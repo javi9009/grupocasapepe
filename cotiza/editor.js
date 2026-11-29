@@ -105,6 +105,8 @@
       '<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:10px">'+
         '<label class="mini"><input type="checkbox" data-pf="'+i+'" data-k="sin_lugar"'+(p.sin_lugar?' checked':'')+'> Sin lugar fijo: el tour es la ruta</label>'+
         '<label class="mini"><input type="checkbox" data-pf="'+i+'" data-k="activo"'+(p.activo?' checked':'')+'> Se ofrece</label>'+
+        '<label class="mini"><input type="checkbox" data-pf="'+i+'" data-k="pide_idioma"'+(p.pide_idioma?' checked':'')+'> Pide idioma</label>'+
+        '<label class="mini"><input type="checkbox" data-pf="'+i+'" data-k="pide_archivo"'+(p.pide_archivo?' checked':'')+'> Pide archivo (diseño)</label>'+
         '<button class="btn sm" data-pguarda="'+i+'">Guardar</button></div></div></div></div>';
   }
   function vVeh(){
@@ -165,9 +167,9 @@
     on('[data-copia]',function(){ var v=$('ceCorta').value; try{ navigator.clipboard.writeText(v); aviso('Liga copiada'); }catch(_){ $('ceCorta').select(); } });
     on('[data-lin]',async function(b){ var id=b.getAttribute('data-lin'), box=$('lin-'+id);
       if(box.innerHTML){ box.innerHTML=''; return; }
-      var L=await get('corp_cotizacion_lineas?cotizacion_id=eq.'+id+'&select=nombre,cantidad,modo,importe&order=orden');
+      var L=await get('corp_cotizacion_lineas?cotizacion_id=eq.'+id+'&select=nombre,cantidad,modo,importe,adjunto_url&order=orden');
       box.innerHTML='<table style="width:100%;font-size:13.5px;margin-top:10px">'+L.map(function(l){
-        return '<tr><td>'+esc(l.nombre)+'</td><td style="text-align:right">'+(l.importe==null?'Por cotizar':$$(l.importe))+'</td></tr>'; }).join('')+'</table>'; });
+        return '<tr><td>'+esc(l.nombre)+(l.adjunto_url?' · <a href="'+esc(l.adjunto_url)+'" target="_blank" rel="noopener">ver archivo</a>':'')+'</td><td style="text-align:right">'+(l.importe==null?'Por cotizar':$$(l.importe))+'</td></tr>'; }).join('')+'</table>'; });
     on('[data-pnuevo]',async function(){
       try{ var r=await pide('POST','corp_cot_productos',{cotizador_slug:CZ.slug,tipo:'tematica',nombre:'Nuevo producto',activo:false,orden:999});
         D.prod.push(r[0]); aviso('Creado: complétalo y márcalo «se ofrece»'); pinta(); }catch(e){ aviso('No se pudo crear: '+e.message,true); } });

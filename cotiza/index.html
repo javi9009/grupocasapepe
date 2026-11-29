@@ -163,7 +163,7 @@ async function api(p){ var r=await fetch(SB+'/rest/v1/'+p,{headers:{apikey:KEY,A
 var CZ=null, CAT={veh:[],tarifas:[],prod:[],rutas:[],exps:[]};
 var S={tipo:'',empresa:'',contacto:'',email:'',tel:'',fecha:'',personas:20,
   recogida:'',recogidaHora:'',regreso:'',regresoHora:'',veh:{},prod:{},guia:false,ruta:'',exp:null,comentarios:'',
-  paso:'evento', ab:{}, abPasillo:'comida'};
+  paso:'evento', ab:{}, abPasillo:'comida', prodOp:{}};
 var CARTAS={}; /* hotel_id -> carta */
 
 function horasViaje(){
@@ -240,11 +240,27 @@ function tarjetaProd(p){
   return '<div class="tj'+(on?' on':'')+'"><div class="ft'+(esLogo?' logo':'')+'"'+(f?' style="background-image:url(\''+encodeURI(f)+'\')"':'')+'></div>'+
     '<div class="cu"><div class="nom">'+esc(p.nombre)+'</div><div class="mini">'+esc(p.frase||'')+'</div>'+
     (p.descripcion?'<div class="mini" style="margin-top:4px">'+esc(p.descripcion)+'</div>':'')+
-    (p.sin_lugar?'<span class="etq ruta">Sin lugar fijo: el tour es la ruta</span>':(p.lugar?'<span class="etq lugar">'+esc(p.lugar)+'</span>':''))+
+    /* «Sin lugar fijo» sólo en lo que se vive a bordo: un extra no es un tour. */
+    (p.sin_lugar&&(p.tipo==='tematica'||p.tipo==='tour')?'<span class="etq ruta">Sin lugar fijo: el tour es la ruta</span>':(p.lugar?'<span class="etq lugar">'+esc(p.lugar)+'</span>':''))+
     (p.lugar_dir?'<div class="mini" style="margin-top:4px">📍 '+esc(p.lugar_dir)+(p.maps_url?' · <a href="'+esc(p.maps_url)+'" target="_blank" rel="noopener">Ver mapa</a>':'')+'</div>':'')+
     (p.carta_hotel_id?'<span class="etq" style="background:var(--ok-bg);color:var(--ok)">Con carta para armar tu menú</span>':'')+
     '<div class="pre">'+(imp==null?'Por cotizar':$$(imp)+' <span>+ IVA'+(p.precio_modo==='persona'?' · '+S.personas+' personas':'')+'</span>')+'</div>'+
+    (on?opcionesProd(p):'')+
     '</div><div class="pie"><span></span><button type="button" class="btn'+(on?'':' fan')+' sm" data-tp="'+p.id+'">'+(on?'Agregado ✓':'Agregar')+'</button></div></div>';
+}
+/* LO QUE UN PRODUCTO NECESITA SABER. Javi, 29-nov-2026: «permite añadir el
+   diseño de la imagen, en los guías solicita el idioma». */
+var IDIOMAS=['Inglés','Francés','Alemán','Italiano','Portugués','Japonés','Chino','Coreano','Otro'];
+function opcionesProd(p){
+  var o=S.prodOp[p.id]||{}, h='';
+  if(p.pide_idioma) h+='<label class="f" style="margin-top:10px">¿En qué idioma?<select data-pidi="'+p.id+'">'+
+    '<option value="">Elige el idioma</option>'+IDIOMAS.map(function(x){ return '<option'+(o.idioma===x?' selected':'')+'>'+x+'</option>'; }).join('')+'</select></label>';
+  if(p.pide_archivo) h+='<label class="f" style="margin-top:10px">Tu diseño (imagen o PDF, hasta 15 MB)'+
+    '<input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" data-parch="'+p.id+'"></label>'+
+    (o.subiendo?'<div class="mini">Subiendo…</div>':'')+
+    (o.archivo?'<div class="mini" style="color:var(--ok)">✓ Diseño adjunto · <a href="'+esc(o.archivo)+'" target="_blank" rel="noopener">ver</a></div>':
+      '<div class="mini">Si aún no lo tienes, nos lo mandas después.</div>');
+  return h;
 }
 function tarjetaExp(e){
   var on=S.exp===e.id, f=(e.fotos&&e.fotos[0])?(typeof e.fotos[0]==='string'?e.fotos[0]:(e.fotos[0].url||'')):'';
@@ -413,6 +429,21 @@ function ata(){
   function on(sel,fn){ Array.prototype.forEach.call(document.querySelectorAll(sel),function(b){ b.onclick=function(){ fn(b); }; }); }
   on('[data-tipo]',function(b){ S.tipo=b.getAttribute('data-tipo'); pinta(); });
   on('[data-paso]',function(b){ ir(b.getAttribute('data-paso')); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-pidi]'),function(el){ el.onchange=function(){
+    var k=el.getAttribute('data-pidi'); S.prodOp[k]=Object.assign(S.prodOp[k]||{},{idioma:el.value}); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-parch]'),function(el){ el.onchange=async function(){
+    var k=el.getAttribute('data-parch'), f=el.files&&el.files[0]; if(!f) return;
+    if(f.size>15*1024*1024){ alert('El archivo pasa de 15 MB.'); return; }
+    S.prodOp[k]=Object.assign(S.prodOp[k]||{},{subiendo:true}); pinta();
+    var nom=(Date.now()+'-'+Math.random().toString(36).slice(2,8)+'-'+f.name).replace(/[^a-zA-Z0-9._-]/g,'_');
+    var ruta=encodeURIComponent(CZ.slug)+'/'+nom;
+    try{
+      var r=await fetch(SB+'/storage/v1/object/cotiza-adjuntos/'+ruta,{method:'POST',
+        headers:{apikey:KEY,Authorization:'Bearer '+KEY,'Content-Type':f.type||'application/octet-stream','x-upsert':'false'},body:f});
+      if(!r.ok) throw new Error(await r.text());
+      S.prodOp[k]=Object.assign(S.prodOp[k]||{},{subiendo:false,archivo:SB+'/storage/v1/object/public/cotiza-adjuntos/'+ruta});
+    }catch(e){ S.prodOp[k]=Object.assign(S.prodOp[k]||{},{subiendo:false}); alert('No se pudo subir el archivo. Inténtalo otra vez o mándalo por WhatsApp.'); }
+    pinta(); }; });
   on('[data-ir]',function(b){ ir(b.getAttribute('data-ir')); });
   on('[data-abp]',function(b){ S.abPasillo=b.getAttribute('data-abp'); pinta(); });
   on('[data-abmas]',function(b){ var k=b.getAttribute('data-abmas'); var it=S.ab[k]||{cant:0,modo:'persona'}; it.cant++; S.ab[k]=it; pinta(); });
@@ -473,7 +504,7 @@ async function enviar(){
     tipo_evento:S.tipo||null, modo_transporte:'recoger',
     recogida:{dir:S.recogida||null,hora:S.recogidaHora||null}, regreso:{dir:S.regreso||null,hora:S.regresoHora||null},
     transportes:Object.keys(S.veh).map(function(k){ return {id:k,unidades:S.veh[k]}; }),
-    productos:Object.keys(S.prod).map(function(k){ return {id:k}; }),
+    productos:Object.keys(S.prod).map(function(k){ var o=S.prodOp[k]||{}; return {id:k, idioma:o.idioma||null, archivo:o.archivo||null}; }),
     ab:cartaItems().filter(function(x){ return S.ab[x.id]&&S.ab[x.id].cant>0; }).map(function(x){ return {carta_id:x.id,cant:S.ab[x.id].cant,modo:S.ab[x.id].modo}; }),
     recorrido_turistico:!!S.guia, recorrido_ruta:S.guia?(S.ruta||null):null,
     experiencia:S.exp?{origen:(expSel()||{}).origen||'exp',id:S.exp}:null,
