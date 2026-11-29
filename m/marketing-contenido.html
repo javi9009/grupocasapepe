@@ -595,6 +595,19 @@ tbody tr:hover{background:var(--surface-3)}
   </div>
 
   <div class="card" style="margin-top:16px">
+    <p class="rotulo">Por objetivo · cada uno con su métrica</p>
+    <p class="fuente" style="margin-top:0">No todo se mide por vistas. Una pieza de comunidad se
+      juzga por guardados y compartidos; una de venta, por clics a la liga; una de prospectos, por
+      mensajes. Asigna el objetivo abajo, en el ranking, y aparece aquí.</p>
+    <div class="kpis" id="seg-objetivos" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <p class="rotulo">Historias · se miden aparte</p>
+    <div id="seg-historias"></div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
     <p class="rotulo">Ranking de piezas · por vistas</p>
     <div class="tabla-caja">
       <table>
@@ -754,9 +767,117 @@ tbody tr:hover{background:var(--surface-3)}
 
   /* ---------- seguimiento ---------- */
   var seguimientoListo = false;
+  var OBJ_DE = {};          // media_id -> objetivo, desde mkt_pieza
+
+  // Qué mira cada objetivo. La clave es el campo de ig_media.
+  var MEDIDA = {
+    venta:      { nom:"Venta",      campo:"profile_visits",    rot:"visitas al perfil",
+                  nota:"El clic a la liga solo se mide a nivel de cuenta, no por pieza." },
+    comunidad:  { nom:"Comunidad",  campo:"saved",             rot:"guardados",
+                  nota:"Guardados y compartidos: lo que alguien se lleva." },
+    engagement: { nom:"Interacción",campo:"total_interactions",rot:"interacciones",
+                  nota:"Interacciones sobre alcance, no en bruto." },
+    leads:      { nom:"Prospectos", campo:"total_interactions",rot:"interacciones",
+                  nota:"Los mensajes recibidos llegan cuando haya webhooks; de momento, interacciones." },
+    views:      { nom:"Alcance",    campo:"views",             rot:"vistas",
+                  nota:"Vistas y retención." }
+  };
+
+  function selectorObjetivo(mediaId, valor){
+    var s = document.createElement("select");
+    s.style.cssText = "font:inherit;font-size:12px;padding:3px 6px;border:1px solid var(--rule-2);"+
+      "border-radius:7px;background:var(--surface-3);color:var(--ink);min-width:118px";
+    s.innerHTML = '<option value="">sin asignar</option>' +
+      Object.keys(MEDIDA).map(function(k){
+        return '<option value="'+k+'"'+(k===valor?" selected":"")+'>'+MEDIDA[k].nom+'</option>';
+      }).join("");
+    s.addEventListener("change", async function(){
+      var v = this.value || null;
+      try{
+        await patch("mkt_pieza?media_id=eq."+mediaId, { objetivo: v });
+        OBJ_DE[mediaId] = v || "";
+        aviso(v ? "Objetivo guardado: "+MEDIDA[v].nom+"." : "Objetivo quitado.");
+        seguimientoListo = false; cargarSeguimiento();
+      }catch(e){ aviso("No se pudo guardar el objetivo.", true); }
+    });
+    return s;
+  }
+
+  function pintarPorObjetivo(piezas){
+    var c = document.getElementById("seg-objetivos");
+    c.innerHTML = "";
+    var conObjetivo = piezas.filter(function(p){ return OBJ_DE[p.media_id]; });
+    if(!conObjetivo.length){
+      c.innerHTML = '<div class="pendiente" style="grid-column:1/-1">'+
+        '<b>Ninguna pieza publicada tiene objetivo todavía.</b> Las '+piezas.length+
+        ' que hay son anteriores al sistema. Asígnales uno en el ranking de abajo y este bloque '+
+        'se llena solo; las nuevas lo traen desde el editor, donde el objetivo es obligatorio '+
+        'para aprobar.</div>';
+      return;
+    }
+    Object.keys(MEDIDA).forEach(function(k){
+      var m = MEDIDA[k];
+      var ps = conObjetivo.filter(function(p){ return OBJ_DE[p.media_id] === k; });
+      if(!ps.length) return;
+      var suyo = ps.reduce(function(a,p){ return a + Number(p[m.campo]||0); }, 0) / ps.length;
+      var todas = piezas.map(function(p){ return Number(p[m.campo]||0); })
+                        .filter(function(x){ return x > 0; });
+      var media = todas.length
+        ? todas.reduce(function(a,b){ return a+b; },0) / todas.length : 0;
+      var dif = media ? Math.round((suyo/media - 1) * 100) : null;
+      c.appendChild(el('<div class="kpi"><div class="m">'+m.nom+' · '+ps.length+
+        ' pieza'+(ps.length>1?"s":"")+'</div>'+
+        '<div class="n">'+n(Math.round(suyo))+'</div>'+
+        '<div class="m">'+m.rot+' de media</div>'+
+        (dif===null ? "" : '<div class="nota">'+(dif>=0?"+":"")+dif+
+          '% frente a la media de la cuenta</div>')+
+        '<div class="nota">'+m.nota+'</div></div>'));
+    });
+  }
+
+  async function pintarHistorias(){
+    var c = document.getElementById("seg-historias");
+    var hs = [];
+    try{
+      hs = await api("ig_historias?select=media_id,publicado_en,views,reach,replies,shares,"+
+        "follows,profile_visits,permalink&order=publicado_en.desc&limit=40");
+    }catch(e){
+      c.innerHTML = '<div class="pendiente">Sin acceso de lectura a <code>ig_historias</code>.</div>';
+      return;
+    }
+    if(!hs.length){
+      c.innerHTML = '<div class="pendiente">Todavía no hay historias en la base. '+
+        '<code>ig-sync</code> solo puede bajar las que están activas: Meta no deja leer '+
+        'una historia pasadas las 24 h, así que el historial se va formando a partir de ahora.</div>';
+      return;
+    }
+    function med(k){ var v = hs.map(function(x){ return Number(x[k]||0); });
+      return Math.round(v.reduce(function(a,b){ return a+b; },0)/v.length); }
+    var sum = function(k){ return hs.reduce(function(a,x){ return a+Number(x[k]||0); },0); };
+    c.innerHTML = '<div class="kpis"></div>';
+    var g = c.firstChild;
+    [["Vistas de media", n(med("views")), hs.length+" historia(s) en la base"],
+     ["Alcance de media", n(med("reach")), "Un reel llega a 853 de media: la historia no es para alcance"],
+     ["Respuestas", n(sum("replies")), "Lo que de verdad buscan: conversación"],
+     ["Visitas al perfil", n(sum("profile_visits")), "El puente hacia la liga de la biografía"],
+     ["Seguidores", (sum("follows")>=0?"+":"")+n(sum("follows")), "Desde historias"]
+    ].forEach(function(k){
+      g.appendChild(el('<div class="kpi"><div class="m">'+k[0]+'</div><div class="n">'+k[1]+
+        '</div><div class="m">'+k[2]+'</div></div>'));
+    });
+    c.appendChild(el('<p class="fuente" style="margin-top:10px">Fuente: <code>ig_historias</code> · '+
+      hs.length+' historia(s), de '+(hs[hs.length-1].publicado_en||"").slice(0,10)+' a '+
+      (hs[0].publicado_en||"").slice(0,10)+'. Con tan pocas, léelo como un primer indicio.</p>'));
+  }
+
   async function cargarSeguimiento(){
     if(seguimientoListo) return;
     seguimientoListo = true;
+
+    try{
+      var ms = await api("mkt_pieza?select=media_id,objetivo&media_id=not.is.null&limit=400");
+      OBJ_DE = {}; ms.forEach(function(x){ OBJ_DE[x.media_id] = x.objetivo || ""; });
+    }catch(e){ OBJ_DE = {}; }
 
     var vivo = true, dias = [], piezas = [];
     try{
@@ -764,9 +885,9 @@ tbody tr:hover{background:var(--surface-3)}
                        "&order=fecha.desc&limit=30&select=fecha,reach,views,total_interactions,"+
                        "follows,unfollows,profile_links_taps,followers_count");
       piezas = await api("ig_media?ig_user_id=eq."+IG+
-                         "&order=publicado_en.desc&limit=12&select=media_id,caption,permalink,"+
+                         "&order=publicado_en.desc&limit=60&select=media_id,caption,permalink,"+
                          "thumbnail_url,media_url,publicado_en,views,reach,saved,shares,"+
-                         "total_interactions,media_product_type");
+                         "total_interactions,profile_visits,follows,media_product_type");
       if(!dias.length) vivo = false;
     }catch(e){ vivo = false; }
 
@@ -847,12 +968,17 @@ tbody tr:hover{background:var(--surface-3)}
           '<td class="num">'+n(p.views)+'</td><td class="num">'+n(p.reach)+'</td>'+
           '<td class="num">'+n(p.saved)+'</td><td class="num">'+n(p.shares)+'</td>'+
           '<td class="num">'+inter+'</td>'+
-          '<td><span class="fuente">sin asignar</span></td></tr>'));
+          '<td class="obj-celda"></td></tr>'));
+        var celda = tb.lastChild.querySelector(".obj-celda");
+        celda.appendChild(selectorObjetivo(p.media_id, OBJ_DE[p.media_id] || ""));
       });
     }else{
       tb.appendChild(el('<tr><td colspan="9"><span class="fuente">Sin acceso de lectura a '+
         '<code>ig_media</code>.</span></td></tr>'));
     }
+
+    pintarPorObjetivo(piezas);
+    pintarHistorias();
 
     // lectura de la semana
     var ul = document.getElementById("seg-lectura");
