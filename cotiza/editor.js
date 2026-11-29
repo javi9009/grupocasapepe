@@ -26,7 +26,8 @@
   }
   var BASE='https://grupocasapepe.netlify.app';
   function liga(){ return BASE+'/cotiza/?c='+encodeURIComponent(CZ.slug); }
-  function corta(){ return BASE+'/'+(CZ.slug==='capitalbus'?'capitalbus':'cotiza/?c='+CZ.slug); }
+  /* La de Bitly, si ya se creó (Javi, 29-nov-2026): no deja ver nuestro dominio. */
+  function corta(){ return CZ.liga_corta || (BASE+'/'+(CZ.slug==='capitalbus'?'capitalbus':'cotiza/?c='+CZ.slug)); }
 
   async function carga(){
     var cz=await get('corp_cotizadores?operador_id=eq.'+O.operadorId+'&select=*');
