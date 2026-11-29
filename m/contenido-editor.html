@@ -287,6 +287,8 @@ input[readonly]{background:var(--surface-2);color:var(--muted)}
   <div class="col-visor">
     <div class="card" style="padding:13px">
       <div class="ver-tabs" id="ver-tabs"></div>
+      <button class="btn ghost chico" id="ver-restaurar" type="button"
+              style="width:100%;margin-bottom:8px" hidden></button>
       <div class="visor" id="visor">
         <div class="velo"></div>
         <div class="rot abajo" id="v-rot"></div>
@@ -740,14 +742,34 @@ function diaLargo(iso){
 
 function pintarVersiones(){
   var c = $("ver-tabs"); c.innerHTML = "";
-  var antes = VERS.filter(function(v){ return v.n === vActual.n-1; })[0];
+  var ultima = VERS[0];
+  var antes = VERS.filter(function(v){ return v.n === vActual.n-1; })[0]
+           || (vActual.n === ultima.n ? null : ultima);
   if(antes){
-    var a = el('<button type="button" aria-pressed="false">v'+antes.n+' · antes</button>');
+    var a = el('<button type="button" aria-pressed="false">v'+antes.n+
+      (antes.n < vActual.n ? " · antes" : " · la última")+'</button>');
     a.addEventListener("click", function(){ verVersion(antes); });
     c.appendChild(a);
   }
-  var b = el('<button type="button" aria-pressed="true">v'+vActual.n+' · actual</button>');
+  var b = el('<button type="button" aria-pressed="true">v'+vActual.n+
+    (vActual.n === ultima.n ? " · actual" : " · vieja")+'</button>');
   c.appendChild(b);
+
+  var r = $("ver-restaurar");
+  var vieja = vActual.n !== ultima.n;
+  r.hidden = !vieja;
+  if(vieja) r.textContent = "Restaurar v"+vActual.n+" como v"+(ultima.n+1);
+  if(VERS.length > 2){
+    var sel2 = el('<select id="ver-salto" aria-label="Ir a una versión"></select>');
+    VERS.forEach(function(v){
+      sel2.appendChild(el('<option value="'+v.n+'"'+(v.n===vActual.n?" selected":"")+
+        '>v'+v.n+' · '+esc(v.autor||"—")+'</option>'));
+    });
+    sel2.style.flex = "0 0 92px"; sel2.style.minHeight = "38px"; sel2.style.padding = "0 6px";
+    sel2.addEventListener("change", function(){
+      verVersion(VERS.filter(function(v){ return String(v.n)===this.value; }.bind(this))[0]); });
+    c.appendChild(sel2);
+  }
 }
 function verVersion(v){
   if(sucio && !confirm("Tienes cambios sin guardar. ¿Los sueltas?")) return;
@@ -920,8 +942,11 @@ function pintarVisor(){
   rot.style.fontSize = tx && tx.tam==="p" ? "16px" : tx && tx.tam==="m" ? "19px" : "23px";
   var su = (C.bloques||[]).filter(function(b){ return b.pista==="subtitulo" && t>=b.inicio && t<b.fin; })[0];
   $("v-sub").textContent = su ? (su.contenido||"") : "";
-  $("v-render").textContent = vActual.render_estado === "listo"
-    ? "Render listo." : "Vista previa en vivo; el vídeo final lo rinde Remotion al aprobar.";
+  $("v-render").textContent =
+    vActual.render_estado === "listo"  ? "Render listo: ya se puede descargar." :
+    vActual.render_estado === "error"  ? "El render falló: " + (vActual.render_error||"sin motivo") :
+    vActual.render_estado === "rindiendo" ? "Rindiendo en la máquina de la casa…" :
+    "Vista previa en vivo. El MP4 lo rinde Remotion en la máquina de la casa, en cuanto tome la cola.";
 }
 
 function reproducir(){
@@ -1030,6 +1055,11 @@ async function guardarVersion(txt, autor, instr){
     }]))[0];
   }catch(e){ tosta("No se pudo guardar: "+e.message, true); return null; }
   VERS.unshift(fila); vActual = fila; sucio = false;
+  // la maquina fija de Casa Pepe toma esta cola y sube el MP4 a Storage
+  try{ await post("mkt_encargo", [{ tipo:"render", pieza_id:P.id, version_n:n,
+    estado:"pendiente", creado_por:"editor",
+    carga:{ formato:C.formato||"9:16", fps:C.fps||30, composicion:C,
+            marca:P.marca, titulo:P.titulo } }]); }catch(e){}
   if(P.estado === "programado"){
     try{ await patch("mkt_pieza?id=eq."+P.id, {estado:"revisada"}); P.estado="revisada"; }catch(e){}
   }
@@ -1157,6 +1187,35 @@ async function anotar(){
   COM.push(fila); COM.sort(function(a,b){ return a.segundo-b.segundo; });
   $("cl-texto").value = "";
   pintarComentarios(); pintarMarcas();
+}
+
+async function mandarAClaude(){
+  var pend = COM.filter(function(k){ return k.estado==="pendiente"; });
+  if(!pend.length) return;
+  var b = $("cl-mandar"); b.disabled = true; b.textContent = "Dejando el encargo…";
+  var carga = {
+    pieza: { id:P.id, titulo:P.titulo, marca:P.marca, cuenta:P.cuenta_destino,
+             formato:P.formato, objetivo:P.objetivo, segmento:P.segmento,
+             etiquetas:P.etiquetas, sede:P.sede, bloque:P.bloque, categoria:P.categoria },
+    version: { n:vActual.n, composicion:C, texto:$("tx-texto").value },
+    comentarios: pend.map(function(k){
+      return { id:k.id, segundo:Number(k.segundo), texto:k.texto }; }),
+    archivo: ARCH.map(function(a){
+      return { id:a.origen_id, url:a.url, titulo:a.titulo, clase:a.clase }; }),
+    espiritu: FRASES.map(function(f){ return f.frase; })
+  };
+  try{
+    await post("mkt_encargo", [{ tipo:"editar", pieza_id:P.id, version_n:vActual.n,
+      estado:"pendiente", carga:carga, creado_por:"editor" }]);
+    await patch("mkt_comentario?id=in.("+pend.map(function(k){return k.id;}).join(",")+")",
+      { estado:"editando" });
+    pend.forEach(function(k){ k.estado = "editando"; });
+    pintarComentarios(); pintarMarcas();
+    tosta("Encargo dejado con "+pend.length+" comentario(s). Claude los toma de la cola y guarda una versión nueva.");
+  }catch(e){
+    tosta("No se pudo dejar el encargo: "+e.message, true);
+  }
+  b.disabled = false; pintarComentarios();
 }
 
 /* ================= calendario ================= */
@@ -1348,10 +1407,7 @@ function enlazar(){
   $("cl-anotar").addEventListener("click", anotar);
   document.querySelectorAll("[data-cl]").forEach(function(b){
     b.addEventListener("click", function(){ $("cl-texto").value = this.dataset.cl; }); });
-  $("cl-mandar").addEventListener("click", function(){
-    tosta("Los "+COM.filter(function(k){return k.estado==="pendiente";}).length+
-      " comentarios quedan guardados con su segundo. Claude los recoge con la composición y la ficha.");
-  });
+  $("cl-mandar").addEventListener("click", mandarAClaude);
 
   // texto del post
   $("tx-texto").addEventListener("input", function(){ contarTexto(); sucio = true; pintarPie(); });
@@ -1385,6 +1441,11 @@ function enlazar(){
     mesVista = new Date(mesVista.getFullYear(), mesVista.getMonth()-1, 1); pintarMes(); });
   $("mes-sig").addEventListener("click", function(){
     mesVista = new Date(mesVista.getFullYear(), mesVista.getMonth()+1, 1); pintarMes(); });
+
+  $("ver-restaurar").addEventListener("click", function(){
+    var vieja = vActual.n;
+    guardarVersion(vActual.texto, "javi", "Restaurada de v"+vieja);
+  });
 
   $("aprobar").addEventListener("click", aprobar);
   $("descargar").addEventListener("click", function(){

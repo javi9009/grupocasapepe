@@ -315,34 +315,21 @@ tbody tr:hover{background:var(--surface-3)}
   <div class="grid g2">
     <div class="card">
       <p class="rotulo">Posts de mañana</p>
-      <div id="hoy-programados" class="pendiente">
-        <b>Pendiente de datos.</b> Esta lista sale de <code>mkt_pieza</code> con estado
-        <em>programado</em>, que todavía no existe en la base. Cada fila trae marca, hora, cuenta
-        y los dos únicos botones que admite: Cambiar y Frenar.
-      </div>
+      <div id="hoy-programados"><p class="fuente">Cargando…</p></div>
     </div>
 
     <div class="card">
-      <p class="rotulo">Por validar</p>
-      <div class="pendiente">
-        <b>Pendiente de datos.</b> Vídeos propuestos y textos esperando aprobación, de
-        <code>mkt_pieza_version</code>. Al validar se fija el <strong>objetivo</strong> de la pieza,
-        que es lo que luego permite medirla con su propia métrica en Seguimiento.
-      </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">
-        <span class="obj">Venta</span><span class="obj">Comunidad</span>
-        <span class="obj">Engagement</span><span class="obj">Leads</span><span class="obj">Views</span>
-      </div>
+      <p class="rotulo">Por validar · vídeos propuestos</p>
+      <div id="hoy-validar"><p class="fuente">Cargando…</p></div>
+      <p class="fuente" style="margin-top:10px">Al aprobar se fija el <strong>objetivo</strong>
+        de la pieza, que es lo que luego permite medirla con su propia métrica en Seguimiento.</p>
     </div>
   </div>
 
   <div class="grid g2" style="margin-top:16px">
     <div class="card">
-      <p class="rotulo">Se viene</p>
-      <div class="pendiente">
-        <b>Pendiente de datos.</b> Fechas clave de <code>mkt_calendario</code>, avisadas con
-        antelación para dar tiempo a preparar la pieza.
-      </div>
+      <p class="rotulo">Se viene · prepáralo</p>
+      <div id="hoy-sevine"><p class="fuente">Cargando…</p></div>
     </div>
     <div class="card">
       <p class="rotulo">Lo último publicado</p>
@@ -1512,29 +1499,123 @@ tbody tr:hover{background:var(--surface-3)}
 
   /* ---------- hoy ---------- */
   var hoyListo = false;
+  function horaMX(d){ return new Intl.DateTimeFormat("es-MX",{timeZone:"America/Mexico_City",
+    hour:"2-digit",minute:"2-digit",hour12:false}).format(d); }
+  function diaMX(d){ return new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Mexico_City",
+    year:"numeric",month:"2-digit",day:"2-digit"}).format(d); }
+  var PT = { casapepe:"var(--cp)", sincretico:"var(--sinc)", cosmica:"var(--cosmica)" };
+
+  function filaPieza(p, botones){
+    var cu = (p.cuenta_destino||"").replace("@","");
+    var f = p.fecha_programada ? new Date(p.fecha_programada) : null;
+    var n = el('<div style="display:flex;gap:10px;align-items:center;padding:9px 0;'+
+      'border-bottom:1px solid var(--rule)">'+
+      '<span style="width:9px;height:9px;border-radius:5px;flex-shrink:0;background:'+
+        (PT[p.marca]||"var(--faint)")+'"></span>'+
+      (p.url?'<img src="'+esc(p.url)+'" alt="" style="width:34px;height:44px;object-fit:cover;'+
+        'border-radius:6px;flex-shrink:0">':"")+
+      '<span style="flex:1;min-width:0"><b style="font-size:13.5px;display:block;'+
+        'overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(p.titulo||"Sin título")+'</b>'+
+      '<span class="fuente">'+(f?horaMX(f)+" · ":"")+'@'+esc(cu||"sin cuenta")+
+        (p.objetivo?' · '+esc(p.objetivo):"")+'</span></span>'+
+      '<span class="acc" style="display:flex;gap:6px;flex-shrink:0"></span></div>');
+    var acc = n.querySelector(".acc");
+    botones.forEach(function(b){
+      var x = el('<button class="btn '+(b[2]||"ghost")+'" type="button" '+
+        'style="padding:5px 10px;font-size:12px">'+b[0]+'</button>');
+      x.addEventListener("click", function(){ b[1](p, x); });
+      acc.appendChild(x);
+    });
+    return n;
+  }
+  function alEditor(p){ location.href = "contenido-editor.html?pieza=" + p.id; }
+  async function frenar(p, boton){
+    if(!confirm("¿Frenar «"+(p.titulo||"esta pieza")+"»? Vuelve a revisada y no sale.")) return;
+    boton.disabled = true;
+    try{ await patch("mkt_pieza?id=eq."+p.id, {estado:"revisada", fecha_programada:null});
+      aviso("Frenada. La tienes en Archivo · Revisadas."); hoyListo=false; cargarHoy(); }
+    catch(e){ aviso("No se pudo frenar.", true); boton.disabled = false; }
+  }
+
   async function cargarHoy(){
     if(hoyListo) return;
     hoyListo = true;
-    async function cuenta(filtro){
-      var r = await fetch(SB+"/rest/v1/mkt_pieza?select=id&"+filtro, {
-        headers:{ apikey:KEY, authorization:"Bearer "+tok(), range:"0-0", prefer:"count=exact" }});
-      if(!r.ok) throw new Error("HTTP "+r.status);
-      return (r.headers.get("content-range")||"").split("/")[1] || "0";
-    }
+    var hoy = new Date();
+    var man = new Date(hoy.getTime() + 86400000);
+
+    // --- posts de mañana (y lo que ya está programado de aquí en adelante)
     try{
-      var bruto = await cuenta("estado=eq.bruto");
-      var val   = await cuenta("estado=eq.validada");
-      var prog  = await cuenta("estado=eq.programado");
-      var pub   = await cuenta("estado=eq.publicado");
-      document.getElementById("hoy-programados").outerHTML =
-        '<div class="kpis"><div class="kpi"><div class="m">Sin clasificar</div><div class="n">'+bruto+
-        '</div><div class="m">Esperan validación</div></div>'+
-        '<div class="kpi"><div class="m">Validadas</div><div class="n">'+val+
-        '</div><div class="m">Listas para una historia</div></div>'+
-        '<div class="kpi"><div class="m">Programadas</div><div class="n">'+prog+
-        '</div><div class="m">Con fecha y cuenta</div></div>'+
-        '<div class="kpi"><div class="m">Publicadas</div><div class="n">'+pub+
-        '</div><div class="m">Ya salieron</div></div></div>';
+      var prog = await api("mkt_pieza?select=id,titulo,url,marca,cuenta_destino,objetivo,"+
+        "fecha_programada,estado&estado=eq.programado&order=fecha_programada&limit=20");
+      var c1 = document.getElementById("hoy-programados"); c1.innerHTML = "";
+      var manana = prog.filter(function(p){ return diaMX(new Date(p.fecha_programada)) === diaMX(man); });
+      var lista = manana.length ? manana : prog;
+      if(!lista.length){
+        c1.innerHTML = '<div class="pendiente">Nada programado todavía. '+
+          'Monta una pieza en Archivo y dale día y hora en el editor.</div>';
+      } else {
+        if(!manana.length) c1.appendChild(el('<p class="fuente" style="margin:0 0 6px">'+
+          'Mañana no sale nada. Esto es lo siguiente que hay en cola.</p>'));
+        lista.slice(0,6).forEach(function(p){
+          c1.appendChild(filaPieza(p, [["Cambiar", alEditor], ["Frenar", frenar]]));
+        });
+      }
+    }catch(e){
+      document.getElementById("hoy-programados").innerHTML =
+        '<div class="pendiente"><b>Revisa tu sesión.</b></div>';
+    }
+
+    // --- vídeos propuestos, esperando visto bueno
+    try{
+      var vs = await api("mkt_pieza_version?select=pieza_id,n,autor,creada_en,render_estado"+
+        "&order=creada_en.desc&limit=60");
+      var ids = [], vistos = {};
+      vs.forEach(function(v){ if(!vistos[v.pieza_id]){ vistos[v.pieza_id]=v; ids.push(v.pieza_id); } });
+      var c2 = document.getElementById("hoy-validar"); c2.innerHTML = "";
+      if(!ids.length){
+        c2.innerHTML = '<div class="pendiente">Sin piezas montadas todavía.</div>';
+      } else {
+        var ps = await api("mkt_pieza?select=id,titulo,url,marca,cuenta_destino,objetivo,"+
+          "estado,fecha_programada&id=in.("+ids.slice(0,20).join(",")+")&estado=eq.revisada");
+        if(!ps.length) c2.innerHTML = '<div class="pendiente">Nada esperando tu visto bueno.</div>';
+        ps.slice(0,6).forEach(function(p){
+          var v = vistos[p.id];
+          p.titulo = (p.titulo||"Sin título") + " · v" + v.n;
+          c2.appendChild(filaPieza(p, [["Reeditar", alEditor],
+            ["Abrir y aprobar", alEditor, ""]]));
+        });
+      }
+    }catch(e){
+      document.getElementById("hoy-validar").innerHTML =
+        '<div class="pendiente"><b>Revisa tu sesión.</b></div>';
+    }
+
+    // --- se viene: fechas clave sin pieza
+    try{
+      var ini = diaMX(hoy);
+      var cl = await api("mkt_calendario?select=fecha,nombre,objetivo,cuenta,marca"+
+        "&fecha=gte."+ini+"&order=fecha&limit=6");
+      var pr2 = await api("mkt_pieza?select=id,fecha_programada&fecha_programada=not.is.null");
+      var c3 = document.getElementById("hoy-sevine"); c3.innerHTML = "";
+      if(!cl.length) c3.innerHTML = '<div class="pendiente">Sin fechas clave cargadas.</div>';
+      cl.forEach(function(k){
+        var tiene = pr2.filter(function(p){
+          return diaMX(new Date(p.fecha_programada)) === k.fecha; }).length;
+        var dias = Math.round((new Date(k.fecha+"T12:00:00Z") - new Date(ini+"T12:00:00Z"))/86400000);
+        c3.appendChild(el('<div style="border-left:3px solid var(--cosmica);padding:4px 0 7px 10px;'+
+          'margin-bottom:9px"><b style="font-size:13.5px">'+
+          new Date(k.fecha+"T12:00:00Z").toLocaleDateString("es-MX",{day:"numeric",month:"short"})+
+          ' · '+esc(k.nombre)+'</b><br><span class="fuente">'+
+          (tiene ? tiene+" pieza(s) programada(s)" : "Sin pieza aún")+
+          (k.objetivo ? " · objetivo "+esc(k.objetivo) : "")+
+          " · faltan "+dias+" día"+(dias===1?"":"s")+'</span></div>'));
+      });
+    }catch(e){
+      document.getElementById("hoy-sevine").innerHTML =
+        '<div class="pendiente"><b>Revisa tu sesión.</b></div>';
+    }
+
+    try{
       var ult = await api("mkt_pieza?select=titulo,url,publicado_en,estado&estado=eq.publicado"+
                           "&order=publicado_en.desc&limit=8");
       var c = document.getElementById("hoy-publicado");
