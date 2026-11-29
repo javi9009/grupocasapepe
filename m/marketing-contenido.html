@@ -288,7 +288,15 @@ tbody tr:hover{background:var(--surface-3)}
         <option value="foto">Solo fotos</option>
         <option value="video">Solo vídeos</option>
       </select>
-      <select id="f-tipo" aria-label="Tipo"><option value="">Todos los tipos</option></select>
+      <select id="f-empresa" aria-label="Empresa">
+        <option value="">Todas las empresas</option>
+        <option value="casapepe">Casa Pepe</option>
+        <option value="cosmica">La Cósmica</option>
+        <option value="sincretico">Sincrético</option>
+        <option value="marca_tercero">Marcas de tercero</option>
+      </select>
+      <select id="f-categoria" aria-label="Categoría"><option value="">Todas las categorías</option></select>
+      <select id="f-producto" aria-label="Producto"><option value="">Todos los productos</option></select>
       <select id="f-etq" aria-label="Etiqueta"><option value="">Todas las etiquetas</option></select>
       <select id="f-orden" aria-label="Orden">
         <option value="created_at.desc">Más reciente</option>
@@ -690,7 +698,8 @@ tbody tr:hover{background:var(--surface-3)}
   }
 
   /* ---------- archivo: filtrado y seleccion ---------- */
-  var F = { estado:"", marca:"", clase:"", tipo:"", etq:"", busca:"", orden:"created_at.desc" };
+  var F = { estado:"", marca:"", clase:"", empresa:"", categoria:"", producto:"", etq:"", busca:"", orden:"created_at.desc" };
+  var UNIVERSO = [];
   var PAGINA = 60, desde = 0, sel = {}, archivoIniciado = false;
 
   var CHIP = { bruto:["e-bruto","Bruto"], validada:["e-sub","Validada"],
@@ -718,11 +727,13 @@ tbody tr:hover{background:var(--surface-3)}
   }
 
   function consulta(){
-    var q = "mkt_pieza?select=id,estado,marca,clase,tipo,titulo,url,etiquetas,publicado_en,created_at";
+    var q = "mkt_pieza?select=id,estado,marca,clase,empresa,categoria,producto,titulo,url,publicado_en,created_at";
     if(F.estado) q += "&estado=eq."+F.estado;
     if(F.marca)  q += "&marca=eq."+F.marca;
     if(F.clase)  q += "&clase=eq."+F.clase;
-    if(F.tipo)   q += "&tipo=eq."+encodeURIComponent(F.tipo);
+    if(F.empresa)   q += "&empresa=eq."+encodeURIComponent(F.empresa);
+    if(F.categoria) q += "&categoria=eq."+encodeURIComponent(F.categoria);
+    if(F.producto)  q += "&producto=eq."+encodeURIComponent(F.producto);
     if(F.etq)    q += "&etiquetas=cs."+encodeURIComponent('{"'+F.etq.replace(/"/g,'')+'"}');
     if(F.busca){
       var b = encodeURIComponent("*"+F.busca.replace(/[,()]/g,"")+"*");
@@ -778,6 +789,33 @@ tbody tr:hover{background:var(--surface-3)}
         'Revisa tu sesión: entra al panel con tu correo.</div>';
       pie.textContent = "";
     }
+  }
+
+  function pintarCascada(){
+    function llena(sel, items, etiqueta, valor){
+      var e = document.getElementById(sel), actual = valor || "";
+      e.innerHTML = '<option value="">'+etiqueta+'</option>';
+      items.forEach(function(x){
+        var o = document.createElement("option");
+        o.value = x.v; o.textContent = x.v.charAt(0).toUpperCase()+x.v.slice(1)+" ("+x.n+")";
+        if(x.v===actual) o.selected = true;
+        e.appendChild(o);
+      });
+    }
+    function agrupa(filas, campo){
+      var m = {};
+      filas.forEach(function(r){
+        var v = r[campo]; if(!v || v.indexOf("(sin")===0) return;
+        m[v] = (m[v]||0) + Number(r.piezas||0);
+      });
+      return Object.keys(m).sort(function(a,b){ return m[b]-m[a]; })
+        .map(function(k){ return { v:k, n:m[k] }; });
+    }
+    var f1 = UNIVERSO.filter(function(r){
+      return (!F.empresa || r.empresa===F.empresa) && (!F.clase || r.clase===F.clase); });
+    llena("f-categoria", agrupa(f1,"categoria"), "Todas las categorías", F.categoria);
+    var f2 = f1.filter(function(r){ return !F.categoria || r.categoria===F.categoria; });
+    llena("f-producto", agrupa(f2,"producto").slice(0,300), "Todos los productos", F.producto);
   }
 
   function pintarSel(){
@@ -863,33 +901,39 @@ tbody tr:hover{background:var(--surface-3)}
       });
     }catch(e){}
 
-    // tipos reales que hay en el archivo
+    // el universo: empresa > clase > categoria > producto
     try{
-      var ts = await api("mkt_pieza?select=tipo&tipo=not.is.null&limit=3000");
-      var vistos = {};
-      ts.forEach(function(x){ vistos[x.tipo] = (vistos[x.tipo]||0)+1; });
-      var sl2 = document.getElementById("f-tipo");
-      Object.keys(vistos).sort(function(a,b){ return vistos[b]-vistos[a]; }).forEach(function(k){
-        var o = document.createElement("option");
-        o.value = k; o.textContent = k.charAt(0).toUpperCase()+k.slice(1)+" ("+vistos[k]+")";
-        sl2.appendChild(o);
-      });
+      UNIVERSO = await api("v_mkt_universo?select=empresa,clase,categoria,producto,piezas&limit=3000");
+      pintarCascada();
     }catch(e){}
+
+    ["empresa","categoria","producto"].forEach(function(k){
+      document.getElementById("f-"+k).addEventListener("change", function(ev){
+        F[k] = ev.target.value;
+        if(k==="empresa"){ F.categoria=""; F.producto=""; }
+        if(k==="categoria"){ F.producto=""; }
+        pintarCascada(); recargarArchivo();
+      });
+    });
 
     var t;
     document.getElementById("f-busca").addEventListener("input", function(ev){
       clearTimeout(t); var v = ev.target.value;
       t = setTimeout(function(){ F.busca = v.trim(); recargarArchivo(); }, 300);
     });
-    ["marca","clase","tipo","etq","orden"].forEach(function(k){
+    ["marca","clase","etq","orden"].forEach(function(k){
       document.getElementById("f-"+k).addEventListener("change", function(ev){
-        F[k] = ev.target.value; recargarArchivo();
+        F[k] = ev.target.value;
+        if(k==="clase"){ pintarCascada(); }
+        recargarArchivo();
       });
     });
     document.getElementById("f-limpiar").addEventListener("click", function(){
-      F = { estado:F.estado, marca:"", clase:"", tipo:"", etq:"", busca:"", orden:"created_at.desc" };
+      F = { estado:F.estado, marca:"", clase:"", empresa:"", categoria:"", producto:"", etq:"", busca:"", orden:"created_at.desc" };
       document.getElementById("f-busca").value = "";
-      ["marca","clase","tipo","etq"].forEach(function(k){ document.getElementById("f-"+k).value = ""; });
+      ["marca","clase","empresa","categoria","producto","etq"].forEach(function(k){
+        var e=document.getElementById("f-"+k); if(e) e.value=""; });
+      pintarCascada();
       document.getElementById("f-orden").value = "created_at.desc";
       recargarArchivo();
     });
