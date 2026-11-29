@@ -99,7 +99,7 @@ h2{font-size:16px;margin:0 0 8px}
   var VIENDO=null, LISTA=[];
   /* Lo que hay en pantalla ahora mismo, para poder corregir una pieza sin
      volver a pedirle el plan a la base. */
-  var PIEZAS=[], MAXSEM=0;
+  var PIEZAS=[], MAXSEM=0, AJENO_ACT=false;
 
   function selectorHtml(){
     if(!LISTA.length) return '';
@@ -152,7 +152,7 @@ h2{font-size:16px;margin:0 0 8px}
       '</div>';
 
     var piezas=d.piezas||[], sem=null;
-    PIEZAS=piezas; MAXSEM=0;
+    PIEZAS=piezas; MAXSEM=0; AJENO_ACT=AJENO;
     piezas.forEach(function(z){ if((z.semana||0)>MAXSEM) MAXSEM=z.semana||0; });
     /* Entregadas por semana, para decir en el encabezado como va esa semana y
        reconocer lo que pasa de cinco. Javi, 27-nov-2026: las cinco son el
@@ -206,11 +206,18 @@ h2{font-size:16px;margin:0 0 8px}
             ' · hora de Ciudad de México</div>'
           : '')+
         '<div class="idea" id="idea-'+esc(z.id)+'">'+esc(z.idea||'(sin descripción)')+
-          (AJENO?'':
-            (casa
-              /* Javi, 29-nov-2026: «permite que Daniel edite las propuestas
-                 tuyas». Puede ajustar qué hace, en qué cuenta y en qué
-                 formato; el día sigue siendo de la casa y borrar, tampoco. */
+          /* QUIÉN PUEDE QUITAR QUÉ. Dos reglas que se cruzaron el mismo día:
+             · El voluntario ajusta las piezas que le pone la casa -qué hace,
+               en qué cuenta, en qué formato- pero no las borra, y el día lo
+               sigue decidiendo la casa.
+             · Las suyas sí las borra: si algo está mal, se borra y se añade
+               bien.
+             · Y la casa, mirando el plan de otro, puede borrar cualquiera,
+               dejando su nombre apuntado. */
+          (AJENO
+            ? ' <a href="#" style="font-size:.85rem;font-weight:600;white-space:nowrap;color:#9a3b2e" '+
+              'onclick="return borra(\''+esc(z.id)+'\')">borrar</a>'
+            : (casa
               ? ' <a href="#" style="font-size:.85rem;font-weight:600;white-space:nowrap;color:#1d7a5c" '+
                 'onclick="return ajusta(\''+esc(z.id)+'\')">ajustar</a>'
               : ' <a href="#" style="font-size:.85rem;font-weight:600;white-space:nowrap;color:#9a3b2e" '+
@@ -257,7 +264,10 @@ h2{font-size:16px;margin:0 0 8px}
        grabar las proximas semanas sin esperar a que el equipo le abra filas.
        Javi, 15-nov-2026: «pidele que suba los contenidos que va a hacer las
        proximas dos semanas». */
-    if(!AJENO){
+    /* LA CASA TAMBIÉN AÑADE, Y FIRMA. Javi, 29-nov-2026: «sí, también».
+       Este bloque era sólo para el dueño del plan; ahora el equipo puede
+       añadirle piezas desde aquí, y la base deja su nombre apuntado. */
+    {
       var maxS=0; piezas.forEach(function(z){ if((z.semana||0)>maxS) maxS=z.semana||0; });
       var opts='';
       for(var k=1;k<=maxS+2;k++){
@@ -267,10 +277,13 @@ h2{font-size:16px;margin:0 0 8px}
       var cOpts='<option value="">¿De qué cuenta?</option>';
       Object.keys(CUENTAS).forEach(function(c){ cOpts+='<option value="'+c+'">'+CUENTAS[c]+'</option>'; });
       h+='<div class="card" id="prop" style="margin-top:20px">'+
-        '<h2>Añadir una pieza</h2>'+
-        '<p class="muted">Para lo que vas a grabar y también para lo que ya publicaste '+
-        'y no estaba en tu plan. Marca abajo si ya está publicada y pon su liga y su día: '+
-        'cada pieza cuenta en la semana en que salió, no en la que la subes.</p>'+
+        '<h2>'+(AJENO?'Añadirle una pieza':'Añadir una pieza')+'</h2>'+
+        '<p class="muted">'+(AJENO
+          ? 'Se la añades tú a su plan y queda apuntado con tu nombre, para que sepa '+
+            'quién se lo movió. Marca abajo si ya está publicada y pon su liga y su día.'
+          : 'Para lo que vas a grabar y también para lo que ya publicaste '+
+            'y no estaba en tu plan. Marca abajo si ya está publicada y pon su liga y su día: '+
+            'cada pieza cuenta en la semana en que salió, no en la que la subes.')+'</p>'+
         '<div class="hecho" style="border-top:0;padding-top:4px">'+
           '<div class="fila" style="margin-bottom:8px">'+
             '<select id="p-sem" style="flex:1 1 140px;min-width:0;padding:12px;'+
@@ -345,7 +358,10 @@ h2{font-size:16px;margin:0 0 8px}
         p_idea:idea,
         p_ref:((document.getElementById('p-ref')||{}).value||'').trim()||null,
         p_url_hecho: ya ? url : null,
-        p_fecha_pub: ya ? fecha : null});
+        p_fecha_pub: ya ? fecha : null,
+        /* De quién es el plan. Vacío cuando es el tuyo: la base lo entiende
+           igual que siempre. */
+        p_email: VIENDO || null});
       var d=r && r.data;
       if(!d || d.error){ m.className='msg err'; m.textContent=(d&&d.error)||'No se pudo guardar.'; return; }
       m.className='msg ok'; m.textContent=(d && d.entregada) ? '✓ Añadida y contada en su semana' : '✓ Añadida';
@@ -389,7 +405,8 @@ h2{font-size:16px;margin:0 0 8px}
     var z=(PIEZAS||[]).filter(function(x){ return String(x.id)===String(id); })[0] || {};
     var que=(z.idea||'esta pieza');
     var si=await cpPregunta('¿Borramos «'+que+'»?' +
-      (z.hecho ? '\n\nEstá entregada: al borrarla deja de contar en su semana.' : ''),
+      (z.hecho ? '\n\nEstá entregada: al borrarla deja de contar en su semana.' : '') +
+      (AJENO_ACT ? '\n\nEs de su plan, no del tuyo: queda apuntado con tu nombre.' : ''),
       {si:'Sí, bórrala', no:'Mejor no', grave:true});
     if(!si) return false;
     try{
