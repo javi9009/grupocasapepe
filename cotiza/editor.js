@@ -26,7 +26,8 @@
   }
   var BASE='https://grupocasapepe.netlify.app';
   function liga(){ return BASE+'/cotiza/?c='+encodeURIComponent(CZ.slug); }
-  function corta(){ return BASE+'/'+(CZ.slug==='capitalbus'?'capitalbus':'cotiza/?c='+CZ.slug); }
+  /* La de Bitly, si ya se creó (Javi, 29-nov-2026): no deja ver nuestro dominio. */
+  function corta(){ return CZ.liga_corta || (BASE+'/'+(CZ.slug==='capitalbus'?'capitalbus':'cotiza/?c='+CZ.slug)); }
 
   async function carga(){
     var cz=await get('corp_cotizadores?operador_id=eq.'+O.operadorId+'&select=*');
@@ -75,7 +76,7 @@
         '<div id="lin-'+c.id+'"></div></div>';
     }).join('');
   }
-  var TIPOS=[['tematica','A bordo (temática / tour)'],['atraccion','Atracción'],['vip','Extra VIP']];
+  var TIPOS=[['tematica','A bordo (temática / tour)'],['atraccion','Visita o show'],['vip','Extra VIP']];
   function vProd(){
     var h='<div class="mini" style="margin-bottom:10px">Sin precio, el cliente lo ve «por cotizar» y no suma. Marca «sin lugar» cuando el tour es la ruta: no hay a dónde llegar.</div>'+
       '<button class="btn sm" data-pnuevo="1" style="margin-bottom:12px">＋ Nuevo producto</button>';
@@ -104,6 +105,8 @@
       '<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:10px">'+
         '<label class="mini"><input type="checkbox" data-pf="'+i+'" data-k="sin_lugar"'+(p.sin_lugar?' checked':'')+'> Sin lugar fijo: el tour es la ruta</label>'+
         '<label class="mini"><input type="checkbox" data-pf="'+i+'" data-k="activo"'+(p.activo?' checked':'')+'> Se ofrece</label>'+
+        '<label class="mini"><input type="checkbox" data-pf="'+i+'" data-k="pide_idioma"'+(p.pide_idioma?' checked':'')+'> Pide idioma</label>'+
+        '<label class="mini"><input type="checkbox" data-pf="'+i+'" data-k="pide_archivo"'+(p.pide_archivo?' checked':'')+'> Pide archivo (diseño)</label>'+
         '<button class="btn sm" data-pguarda="'+i+'">Guardar</button></div></div></div></div>';
   }
   function vVeh(){
@@ -164,9 +167,9 @@
     on('[data-copia]',function(){ var v=$('ceCorta').value; try{ navigator.clipboard.writeText(v); aviso('Liga copiada'); }catch(_){ $('ceCorta').select(); } });
     on('[data-lin]',async function(b){ var id=b.getAttribute('data-lin'), box=$('lin-'+id);
       if(box.innerHTML){ box.innerHTML=''; return; }
-      var L=await get('corp_cotizacion_lineas?cotizacion_id=eq.'+id+'&select=nombre,cantidad,modo,importe&order=orden');
+      var L=await get('corp_cotizacion_lineas?cotizacion_id=eq.'+id+'&select=nombre,cantidad,modo,importe,adjunto_url&order=orden');
       box.innerHTML='<table style="width:100%;font-size:13.5px;margin-top:10px">'+L.map(function(l){
-        return '<tr><td>'+esc(l.nombre)+'</td><td style="text-align:right">'+(l.importe==null?'Por cotizar':$$(l.importe))+'</td></tr>'; }).join('')+'</table>'; });
+        return '<tr><td>'+esc(l.nombre)+(l.adjunto_url?' · <a href="'+esc(l.adjunto_url)+'" target="_blank" rel="noopener">ver archivo</a>':'')+'</td><td style="text-align:right">'+(l.importe==null?'Por cotizar':$$(l.importe))+'</td></tr>'; }).join('')+'</table>'; });
     on('[data-pnuevo]',async function(){
       try{ var r=await pide('POST','corp_cot_productos',{cotizador_slug:CZ.slug,tipo:'tematica',nombre:'Nuevo producto',activo:false,orden:999});
         D.prod.push(r[0]); aviso('Creado: complétalo y márcalo «se ofrece»'); pinta(); }catch(e){ aviso('No se pudo crear: '+e.message,true); } });
