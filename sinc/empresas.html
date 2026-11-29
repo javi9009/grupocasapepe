@@ -595,6 +595,14 @@ var LUGARES=[
   ['otro_espacio','Creo que no caben, busquemos otro lugar','Lo buscamos y les recotizamos.'],
   ['cliente','En nuestras oficinas, hotel u otro sitio','Nos dicen dónde y lo montamos ahí.']
 ];
+/* 0 mismo edificio (misma dirección), 1 misma calle, 2 otro sitio. */
+function distancia(a,b){
+  function n(t){ return String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(',')[0].trim(); }
+  var x=n(a), y=n(b); if(!x||!y) return 2;
+  if(x===y) return 0;
+  var cx=x.replace(/\s*\d+.*$/,''), cy=y.replace(/\s*\d+.*$/,'');
+  return (cx&&cx===cy)?1:2;
+}
 function aforoExp(e){ return e && e.cupo_max!=null ? Number(e.cupo_max) : null; }
 function caben(e){ var a=aforoExp(e); return a==null || S.personas<=a; }
 /* NO SE APARTA LO QUE NO SE SABE CUANTO VALE. Javi, 21-nov-2026: «cuando haya
@@ -625,7 +633,7 @@ function pDonde(){
   var calle = e.lugar_dir || '';
   var a=aforoExp(e), ok=caben(e);
 
-  h+='<div class="mini">'+esc(e.nombre)+' se realiza siempre en el mismo sitio.</div>'+
+  h+=(ok?'<div class="mini">'+esc(e.nombre)+' se realiza siempre en el mismo sitio.</div>':'')+
     '<div class="nota '+(ok?'verde':'roja')+'" style="margin-top:12px">'+
       (sitio?('<b>'+esc(sitio)+'</b>'):'<b>Lo confirmamos contigo</b>')+
       (calle?('<div class="mini" style="margin-top:4px">'+esc(calle)+'</div>'):'')+
@@ -637,22 +645,35 @@ function pDonde(){
     /* NO CABEN. Se dice en la pantalla y se apunta en la cotización, y desde
        ese momento no se puede apartar la fecha: lo que valga el evento en
        otro sitio todavía no lo sabemos. */
-    h+='<div class="nota roja" style="margin-top:10px"><b>Tus invitados no entran en este espacio.</b> '+
-      'Tendríamos que buscar otro lugar, y eso cambia el precio: por eso esta cotización se manda '+
-      'para recotizar y no se puede apartar con el anticipo.</div>';
-    var otros=(CAT.espacios||[]).filter(function(x){ return Number(x.capacidad||0)>=S.personas; });
+    /* EL MÁS CERCANO PRIMERO. Javi, 29-nov-2026: «explícalo como "normalmente
+       damos la experiencia en este espacio pero sólo tiene capacidad para X
+       personas, te recomendamos XXX"; siempre recomienda el que esté más
+       cercano. Por ejemplo, los talleres de Virreyes, que los hagan ahí mismo
+       en Virreyes». Cercanía = misma dirección (mismo edificio), luego misma
+       calle, luego el resto; a igual distancia, el que menos les sobra. */
+    var otros=(CAT.espacios||[]).filter(function(x){ return Number(x.capacidad||0)>=S.personas; })
+      .map(function(x){ return {x:x, d:distancia(calle, x.direccion)}; })
+      .sort(function(p,q){ return p.d-q.d || Number(p.x.capacidad)-Number(q.x.capacidad); });
+    var rec=otros[0];
+    var MOTIVO=['está en el mismo edificio, así que no se mueve nada','está en la misma calle, a unos pasos','es el más cercano que tenemos con ese tamaño'];
+    h+='<div class="nota roja" style="margin-top:10px">Normalmente damos <b>'+esc(e.nombre)+'</b> en <b>'+esc(sitio||'su espacio')+'</b>, '+
+      'pero sólo tiene capacidad para <b>'+a+' personas</b> y ustedes son '+S.personas+'.'+
+      (rec?' Te recomendamos <b>'+esc(rec.x.nombre)+'</b>'+(rec.x.alias&&rec.x.alias!==rec.x.nombre?' ('+esc(rec.x.alias)+')':'')+
+        ': '+MOTIVO[rec.d]+' y caben hasta '+rec.x.capacidad+'.':'')+
+      '<div class="mini" style="margin-top:6px">Al cambiar de sitio lo recotizamos, así que esta vez no se aparta con el anticipo.</div></div>';
     h+= otros.length
-      ? '<div class="mini" style="margin:14px 0 8px">Estos sí les quedan:</div><div class="tarjetas">'+
-        otros.map(function(x){
+      ? '<div class="mini" style="margin:14px 0 8px">'+(otros.length>1?'Nuestra recomendación y otras opciones:':'Nuestra recomendación:')+'</div><div class="tarjetas">'+
+        otros.map(function(o,i){
+          var x=o.x;
           var f=(x.fotos&&x.fotos.length)?(typeof x.fotos[0]==='string'?x.fotos[0]:(x.fotos[0].url||'')):'';
           return '<div class="tj'+(S.lugarOtro===x.nombre?' on':'')+'">'+
             '<div class="foto"'+(f?' style="background-image:url('+encodeURI(f)+')"':'')+'>'+
-              '<em>Caben '+S.personas+' de '+x.capacidad+'</em></div>'+
+              '<em>'+(i===0?'Te recomendamos · ':'')+'Caben '+S.personas+' de '+x.capacidad+'</em></div>'+
             '<div class="cu"><div class="nom">'+esc(x.nombre)+'</div>'+
               (x.alias&&x.alias!==x.nombre?'<div class="mini">'+esc(x.alias)+'</div>':'')+
-              '<div class="mini">'+esc(sedeNombre(x.sede))+'</div></div>'+
+              '<div class="mini">'+esc(sedeNombre(x.sede))+(o.d===0?' · mismo edificio':o.d===1?' · misma calle':'')+'</div></div>'+
             '<div class="pie">'+
-              '<button type="button" class="btn sm" data-lot="'+esc(x.nombre)+'" data-lotid="'+esc(x.id)+'">'+
+              '<button type="button" class="btn'+(i===0?'':' fan')+' sm" data-lot="'+esc(x.nombre)+'" data-lotid="'+esc(x.id)+'">'+
               (S.lugarOtro===x.nombre?'Elegido ✓':'Este nos sirve')+'</button>'+
               '<button type="button" class="btn fan sm" data-ficha="esp:'+esc(x.id)+'">Ver ficha</button>'+
             '</div></div>';
