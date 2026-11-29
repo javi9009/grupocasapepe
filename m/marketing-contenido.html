@@ -386,6 +386,7 @@ tbody tr:hover{background:var(--surface-3)}
       <span id="sel-cuenta" class="fuente"></span>
       <button class="btn ghost" id="sel-nada" type="button" hidden>Quitar selección</button>
       <button class="btn ghost" id="sel-validar" type="button" hidden>Validar</button>
+      <button class="btn peligro" id="sel-borrar" type="button" hidden>Mandar a papelera</button>
       <button class="btn" id="sel-historia" type="button" hidden>Crear historia</button>
     </div>
 
@@ -1240,6 +1241,7 @@ tbody tr:hover{background:var(--surface-3)}
 
     return { alternar:alternar, tiene:tiene, enlazar:enlazar, numerar:numerarRejilla,
              lista:function(){ return planos; },
+             vaciar:function(){ planos = []; actual = 0; parar(); guardar(); pintar(); numerarRejilla(); },
              marcarRevisadas:function(){ planos.forEach(function(p){ p.estado="revisada"; }); guardar(); },
              meter:function(p){ if(!tiene(p.id)) alternar(p); } };
   })();
@@ -1405,7 +1407,65 @@ tbody tr:hover{background:var(--surface-3)}
     var bv = document.getElementById("sel-validar");
     bv.hidden = !brutos;
     bv.textContent = "Marcar " + brutos + " como revisadas";
+    var bb = document.getElementById("sel-borrar");
+    bb.hidden = !ps.length;
+    bb.textContent = "Mandar " + ps.length + " a papelera";
     document.getElementById("sel-historia").hidden = true;
+  }
+
+  /* BORRAR LO QUE HAY EN LA CESTA. Va a papelera, no se pierde: la base
+     guarda el estado anterior para poder deshacerlo en el momento. */
+  var ultimoBorrado = null;
+  async function borrarSeleccion(){
+    var ps = CESTA.lista();
+    if(!ps.length) return;
+    if(!confirm("¿Mandar "+ps.length+" pieza(s) a la papelera?\n\n"+
+                "No se pierden: quedan 30 días y puedes deshacerlo ahora mismo.")) return;
+    var b = document.getElementById("sel-borrar");
+    b.disabled = true; b.textContent = "Mandando…";
+    var ids = ps.map(function(p){ return p.id; });
+    ultimoBorrado = ps.map(function(p){ return { id:p.id, estado:p.estado || "bruto" }; });
+    try{
+      await patch("mkt_pieza?id=in.("+ids.join(",")+")", { estado:"papelera" });
+      CESTA.vaciar();
+      avisoDeshacer(ids.length + " pieza(s) en la papelera.");
+      await recargarArchivo();
+    }catch(e){
+      aviso("No se pudo borrar. Solo el equipo de la casa puede mandar a papelera; "+
+            "los voluntarios no.", true);
+    }
+    b.disabled = false; pintarSel();
+  }
+  async function deshacerBorrado(){
+    if(!ultimoBorrado || !ultimoBorrado.length) return;
+    var por = {};
+    ultimoBorrado.forEach(function(x){ (por[x.estado] = por[x.estado] || []).push(x.id); });
+    try{
+      for(var est in por){
+        await patch("mkt_pieza?id=in.("+por[est].join(",")+")", { estado: est });
+      }
+      aviso("Devueltas a su sitio.");
+      ultimoBorrado = null;
+      await recargarArchivo();
+    }catch(e){ aviso("No se pudo deshacer.", true); }
+  }
+  function avisoDeshacer(txt){
+    var d = document.getElementById("aviso-flotante");
+    if(!d){
+      d = el('<div id="aviso-flotante" style="position:fixed;left:50%;bottom:22px;'+
+        'transform:translateX(-50%);z-index:60;background:var(--ink);color:#fff;'+
+        'border-radius:10px;padding:11px 16px;font-size:13.5px;display:flex;gap:12px;'+
+        'align-items:center;box-shadow:var(--shadow)"></div>');
+      document.body.appendChild(d);
+    }
+    d.innerHTML = '<span>'+esc(txt)+'</span>';
+    var u = el('<button type="button" style="background:none;border:0;color:#9BE3C4;'+
+      'font:600 13.5px Inter,sans-serif;cursor:pointer;padding:0">Deshacer</button>');
+    u.addEventListener("click", function(){ d.remove(); deshacerBorrado(); });
+    d.appendChild(u);
+    d.hidden = false;
+    clearTimeout(window.__tDesh);
+    window.__tDesh = setTimeout(function(){ if(d) d.remove(); }, 9000);
   }
 
   async function validarSeleccion(){
@@ -1521,6 +1581,7 @@ tbody tr:hover{background:var(--surface-3)}
       pintarSel();
     });
     document.getElementById("sel-validar").addEventListener("click", validarSeleccion);
+    document.getElementById("sel-borrar").addEventListener("click", borrarSeleccion);
     document.getElementById("sel-historia").addEventListener("click", crearHistoria);
     CESTA.enlazar();
 
