@@ -33,6 +33,7 @@ h1{font-size:1.3rem;margin:0 0 2px}
 .res .tipo.tour{background:#DCEFE6;color:var(--accent)} .res .tipo.cine{background:#EDE4F3;color:#6B3FA0}
 .res .tipo.vnum{background:#FBE4D8;color:#C9501A}
 .res .tipo.entrada{background:#FBDCEE;color:#B3106F}
+.res .tipo.ate{background:#F3E7E1;color:#8C2E14}
 .res .btn{margin-top:12px}
 .res .btn.p{background:#C9501A;color:#fff}
 .mini{color:var(--muted)}
@@ -161,6 +162,12 @@ async function verifica(texto){
     if(reconocido(t)){ hit=t; tipo='tour'; break; }
     var k=await tryRpc('cine_verificar_boleto', c);      // eventos (cine/teatro)
     if(reconocido(k)){ hit=k; tipo='cine'; break; }
+    /* PASES DEL ATENEO: day pass y semanal. Javi, 27-nov-2026. Hasta hoy un
+       day pass pagado no producia nada que escanear. Va despues de las otras
+       porque es la puerta mas nueva; devuelve motivo 'no_es_pase' cuando el
+       codigo no es suyo, que es la forma barata de seguir la cadena. */
+    var a=await tryRpc('ate_verificar_pase', c);
+    if(a && a.motivo!=='no_es_pase'){ hit=a; tipo='ate'; break; }
     var v=await tryVnum(c);                              // cartas de premio (Vnums)
     if(v){ hit=v; tipo='vnum'; break; }
   }
@@ -204,6 +211,7 @@ function pinta(r, tipo, codigo){
   var el=$('res'); el.style.display='block';
   if(tipo==='entrada'){ pintaEntrada(r, codigo); return; }
   var tag = tipo==='tour' ? '<span class="tipo tour">Tour</span>' : (tipo==='cine' ? '<span class="tipo cine">Cine / Evento</span>' : (tipo==='vnum' ? '<span class="tipo vnum">Carta de premio</span>' : ''));
+  if(tipo==='ate'){ pintaPase(r, codigo); return; }
   if(tipo==='vnum'){ pintaVnum(r); return; }
   if(r && r.ok){
     el.className='res ok';
@@ -244,6 +252,53 @@ function pinta(r, tipo, codigo){
 /* La carta se mira primero y se cobra con un botón. En la pantalla de Cobrar
    (/m/vnum-cobrar.html) se cobra de un tiro al escanear, porque ahí el mesero
    ya va a eso; aquí no, porque este lector se usa en la puerta. */
+/* EL PASE DEL ATENEO. Javi, 27-nov-2026. No es «valido / no valido» como un
+   boleto: un semanal vale siete dias y se escanea cada dia, asi que lo que
+   necesita saber recepcion es en que dia va y si ya entro hoy. Volver a
+   entrar el mismo dia NO es un error -es salir a comer y volver-: se dice y
+   se deja pasar. */
+function pintaPase(r, codigo){
+  var el=$('res'); el.style.display='block';
+  var tag='<span class="tipo ate">Ateneo</span>';
+  var quien='<b>'+esc(r.titular||'—')+'</b>'+(r.plan?'<br>'+esc(r.plan):'');
+
+  if(!r.ok){
+    el.className='res bad';
+    var M={ todavia_no:'Todavía no empieza', caducado:'Pase caducado',
+            sin_pagar:'Sin pagar', reserva_cancelada:'Reserva cancelada' };
+    var pie = (r.motivo==='todavia_no'||r.motivo==='caducado')
+      ? 'Vale del '+esc(String(r.desde||''))+' al '+esc(String(r.hasta||''))
+      : (r.motivo==='sin_pagar' ? 'Este pase existe pero no se ha cobrado.'
+                                : 'Habla con el personal.');
+    el.innerHTML=tag+'<div class="big">⛔ '+esc(M[r.motivo]||'No se puede pasar')+'</div>'+
+      '<div class="det">'+quien+'</div><div class="pie">'+pie+'</div>';
+    HIST.unshift({q:(r.titular||codigo), cls:'no', txt:(M[r.motivo]||'no pasa')});
+    pintaHist(); return;
+  }
+
+  var varios = Number(r.dias_totales||1) > 1;
+  var cuantos = varios
+    ? ('Día '+esc(String(r.dias_usados||1))+' de '+esc(String(r.dias_totales))+
+       ' · vale hasta el '+esc(String(r.hasta||'')))
+    : 'Day pass de hoy';
+  if(Number(r.personas||1) > 1) cuantos += ' · '+esc(String(r.personas))+' personas';
+
+  if(r.reentrada){
+    el.className='res ok';
+    el.innerHTML=tag+'<div class="big">✅ Ya había entrado hoy</div>'+
+      '<div class="det">'+quien+'<br>'+cuantos+'</div>'+
+      '<div class="pie">Es una reentrada, no cuenta doble. ¡Deja pasar!</div>';
+    HIST.unshift({q:(r.titular||codigo), cls:'ok', txt:'reentrada'});
+  } else {
+    el.className='res ok';
+    el.innerHTML=tag+'<div class="big">✅ Pase válido</div>'+
+      '<div class="det">'+quien+'<br>'+cuantos+'</div>'+
+      '<div class="pie">Anotada su entrada de hoy · ¡Deja pasar!</div>';
+    HIST.unshift({q:(r.titular||codigo), cls:'ok', txt:'pase válido'});
+  }
+  pintaHist();
+}
+
 var VNUM_ACTUAL=null;
 function pintaVnum(d){
   VNUM_ACTUAL=d;
