@@ -108,6 +108,11 @@ td.ancho{white-space:normal;min-width:220px}
 tbody tr:hover{background:var(--surface-3)}
 .num{font-variant-numeric:tabular-nums;text-align:right}
 
+.toast{display:none;position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:60;
+  background:var(--ink);color:#fff;padding:12px 20px;border-radius:9px;font-size:13.5px;
+  font-weight:500;box-shadow:0 10px 30px -12px rgba(0,0,0,.6);max-width:90vw}
+.toast.err{background:var(--bad)}
+
 /* filtros del archivo */
 .filtros{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .filtros input[type="search"]{flex:1 1 230px;min-width:180px}
@@ -158,6 +163,8 @@ tbody tr:hover{background:var(--surface-3)}
 </style>
 </head>
 <body>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <header class="top">
   <div class="top-in">
@@ -254,9 +261,10 @@ tbody tr:hover{background:var(--surface-3)}
     <div class="secnav-in" style="padding:0" role="tablist" id="sub-archivo">
       <button role="tab" aria-selected="true" data-sub="">Todo</button>
       <button role="tab" aria-selected="false" data-sub="bruto">En bruto</button>
-      <button role="tab" aria-selected="false" data-sub="subeditado">Subeditado</button>
-      <button role="tab" aria-selected="false" data-sub="listo">Listo</button>
-      <button role="tab" aria-selected="false" data-sub="publicado">Publicado</button>
+      <button role="tab" aria-selected="false" data-sub="validada">Validadas</button>
+      <button role="tab" aria-selected="false" data-sub="listo">Listas</button>
+      <button role="tab" aria-selected="false" data-sub="programado">Programadas</button>
+      <button role="tab" aria-selected="false" data-sub="publicado">Publicadas</button>
     </div>
   </div>
 
@@ -273,6 +281,7 @@ tbody tr:hover{background:var(--surface-3)}
         <option value="foto">Solo fotos</option>
         <option value="video">Solo vídeos</option>
       </select>
+      <select id="f-tipo" aria-label="Tipo"><option value="">Todos los tipos</option></select>
       <select id="f-etq" aria-label="Etiqueta"><option value="">Todas las etiquetas</option></select>
       <select id="f-orden" aria-label="Orden">
         <option value="created_at.desc">Más reciente</option>
@@ -287,7 +296,8 @@ tbody tr:hover{background:var(--surface-3)}
       <span style="flex:1"></span>
       <span id="sel-cuenta" class="fuente"></span>
       <button class="btn ghost" id="sel-nada" type="button" hidden>Quitar selección</button>
-      <button class="btn" id="sel-usar" type="button" hidden>Usar en una pieza</button>
+      <button class="btn ghost" id="sel-validar" type="button" hidden>Validar</button>
+      <button class="btn" id="sel-historia" type="button" hidden>Crear historia</button>
     </div>
 
     <div id="arch-rejilla" class="piezas" style="margin-top:14px"></div>
@@ -302,21 +312,11 @@ tbody tr:hover{background:var(--surface-3)}
 <section class="panel" id="p-editor" role="tabpanel" aria-labelledby="t-editor" hidden>
   <p class="lede">Una pieza es una composición descrita en datos, no un archivo suelto. Cada guardado es una versión nueva; nunca se pisa una versión.</p>
 
-  <div class="grid g2">
-    <div class="card">
-      <p class="rotulo">Edito yo</p>
-      <div class="pendiente">
-        <b>Pendiente de interfaz.</b> Pistas y bloques sobre la línea de tiempo, guardando cada
-        cambio como versión en <code>mkt_pieza_version</code>.
-      </div>
-    </div>
-    <div class="card">
-      <p class="rotulo">Pido a Claude</p>
-      <div class="pendiente">
-        <b>Pendiente de interfaz.</b> Se le da una instrucción y devuelve una versión nueva,
-        comentable en el segundo exacto desde <code>mkt_comentario</code>.
-      </div>
-    </div>
+  <div class="card">
+    <p class="rotulo">Historias</p>
+    <p class="fuente" style="margin-top:0">Una historia es un grupo de piezas validadas que se
+      convierte en un post. Se crean desde Archivo: seleccionas, validas y le das a Crear historia.</p>
+    <div id="editor-historias" style="margin-top:12px"></div>
   </div>
 
   <div class="card" style="margin-top:16px">
@@ -490,6 +490,8 @@ tbody tr:hover{background:var(--surface-3)}
         });
         if(t.id==="t-seguimiento") cargarSeguimiento();
         if(t.id==="t-archivo") cargarArchivo();
+        if(t.id==="t-editor") cargarHistorias();
+        if(t.id==="t-hoy") cargarHoy();
       });
     });
     var subs = [].slice.call(document.querySelectorAll("#sub-archivo [data-sub]"));
@@ -635,18 +637,39 @@ tbody tr:hover{background:var(--surface-3)}
   }
 
   /* ---------- archivo: filtrado y seleccion ---------- */
-  var F = { estado:"", marca:"", clase:"", etq:"", busca:"", orden:"created_at.desc" };
+  var F = { estado:"", marca:"", clase:"", tipo:"", etq:"", busca:"", orden:"created_at.desc" };
   var PAGINA = 60, desde = 0, sel = {}, archivoIniciado = false;
 
-  var CHIP = { bruto:["e-bruto","Bruto"], subeditado:["e-sub","Subeditado"],
-               listo:["e-listo","Listo"], programado:["e-prog","Programado"],
-               publicado:["e-pub","Publicado"], papelera:["e-pub","Papelera"] };
+  var CHIP = { bruto:["e-bruto","Bruto"], validada:["e-sub","Validada"],
+               listo:["e-listo","Lista"], programado:["e-prog","Programada"],
+               publicado:["e-pub","Publicada"], papelera:["e-pub","Papelera"] };
+
+  async function patch(path, body){
+    var r = await fetch(SB+"/rest/v1/"+path, {
+      method:"PATCH",
+      headers:{ apikey:KEY, authorization:"Bearer "+tok(),
+                "content-type":"application/json", prefer:"return=minimal" },
+      body: JSON.stringify(body)
+    });
+    if(!r.ok) throw new Error("HTTP "+r.status);
+  }
+  async function post(path, body){
+    var r = await fetch(SB+"/rest/v1/"+path, {
+      method:"POST",
+      headers:{ apikey:KEY, authorization:"Bearer "+tok(),
+                "content-type":"application/json", prefer:"return=representation" },
+      body: JSON.stringify(body)
+    });
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    return r.json();
+  }
 
   function consulta(){
     var q = "mkt_pieza?select=id,estado,marca,clase,tipo,titulo,url,etiquetas,publicado_en,created_at";
     if(F.estado) q += "&estado=eq."+F.estado;
     if(F.marca)  q += "&marca=eq."+F.marca;
     if(F.clase)  q += "&clase=eq."+F.clase;
+    if(F.tipo)   q += "&tipo=eq."+encodeURIComponent(F.tipo);
     if(F.etq)    q += "&etiquetas=cs."+encodeURIComponent('{"'+F.etq.replace(/"/g,'')+'"}');
     if(F.busca){
       var b = encodeURIComponent("*"+F.busca.replace(/[,()]/g,"")+"*");
@@ -705,10 +728,68 @@ tbody tr:hover{background:var(--surface-3)}
   }
 
   function pintarSel(){
-    var n = Object.keys(sel).length;
+    var ids = Object.keys(sel), n = ids.length;
+    var brutos = ids.filter(function(i){ return sel[i].estado === "bruto"; }).length;
+    var usables = ids.filter(function(i){
+      return sel[i].estado === "validada" || sel[i].estado === "listo"; }).length;
     document.getElementById("sel-cuenta").textContent = n ? (n+" seleccionada"+(n>1?"s":"")) : "";
     document.getElementById("sel-nada").hidden = !n;
-    document.getElementById("sel-usar").hidden = !n;
+    var bv = document.getElementById("sel-validar");
+    bv.hidden = !brutos;
+    bv.textContent = "Validar " + brutos;
+    document.getElementById("sel-historia").hidden = !usables;
+  }
+
+  async function validarSeleccion(){
+    var ids = Object.keys(sel).filter(function(i){ return sel[i].estado === "bruto"; });
+    if(!ids.length) return;
+    var b = document.getElementById("sel-validar");
+    b.disabled = true; b.textContent = "Validando…";
+    try{
+      await patch("mkt_pieza?id=in.("+ids.join(",")+")",
+        { estado:"validada", validada_en:new Date().toISOString() });
+      aviso(ids.length + " pieza(s) validadas. Ya se pueden usar para crear una historia.");
+      await recargarArchivo();
+    }catch(e){
+      aviso("No se pudo validar: revisa tu sesión y tu permiso de edición.", true);
+    }
+    b.disabled = false;
+  }
+
+  async function crearHistoria(){
+    var ids = Object.keys(sel).filter(function(i){
+      return sel[i].estado === "validada" || sel[i].estado === "listo"; });
+    if(!ids.length) return;
+    var nombre = prompt("Nombre de la historia:", "Historia " +
+      new Date().toLocaleDateString("es-MX",{day:"2-digit",month:"short"}));
+    if(!nombre) return;
+    var b = document.getElementById("sel-historia");
+    b.disabled = true; b.textContent = "Creando…";
+    try{
+      var marca = sel[ids[0]].marca;
+      var h = await post("mkt_historia", {
+        nombre: nombre, marca: marca,
+        cuenta_destino: marca === "sincretico" ? "@sincretico" : "@casapepehostel",
+        formato: ids.length > 1 ? "carrusel" : "post", estado: "borrador"
+      });
+      var hid = (h[0] || h).id;
+      await post("mkt_historia_pieza",
+        ids.map(function(id,i){ return { historia_id:hid, pieza_id:id, orden:i }; }));
+      aviso("Historia «"+nombre+"» creada con "+ids.length+" pieza(s).");
+      sel = {}; pintarSel();
+      document.getElementById("t-editor").click();
+      historiasListo = false; cargarHistorias();
+    }catch(e){
+      aviso("No se pudo crear la historia: revisa tu sesión.", true);
+    }
+    b.disabled = false; b.textContent = "Crear historia";
+  }
+
+  function aviso(t, err){
+    var d = document.getElementById("toast");
+    d.textContent = t; d.className = "toast" + (err ? " err" : "");
+    d.style.display = "block";
+    setTimeout(function(){ d.style.display = "none"; }, 3600);
   }
 
   async function iniciarArchivo(){
@@ -726,20 +807,33 @@ tbody tr:hover{background:var(--surface-3)}
       });
     }catch(e){}
 
+    // tipos reales que hay en el archivo
+    try{
+      var ts = await api("mkt_pieza?select=tipo&tipo=not.is.null&limit=3000");
+      var vistos = {};
+      ts.forEach(function(x){ vistos[x.tipo] = (vistos[x.tipo]||0)+1; });
+      var sl2 = document.getElementById("f-tipo");
+      Object.keys(vistos).sort(function(a,b){ return vistos[b]-vistos[a]; }).forEach(function(k){
+        var o = document.createElement("option");
+        o.value = k; o.textContent = k.charAt(0).toUpperCase()+k.slice(1)+" ("+vistos[k]+")";
+        sl2.appendChild(o);
+      });
+    }catch(e){}
+
     var t;
     document.getElementById("f-busca").addEventListener("input", function(ev){
       clearTimeout(t); var v = ev.target.value;
       t = setTimeout(function(){ F.busca = v.trim(); recargarArchivo(); }, 300);
     });
-    ["marca","clase","etq","orden"].forEach(function(k){
+    ["marca","clase","tipo","etq","orden"].forEach(function(k){
       document.getElementById("f-"+k).addEventListener("change", function(ev){
         F[k] = ev.target.value; recargarArchivo();
       });
     });
     document.getElementById("f-limpiar").addEventListener("click", function(){
-      F = { estado:F.estado, marca:"", clase:"", etq:"", busca:"", orden:"created_at.desc" };
+      F = { estado:F.estado, marca:"", clase:"", tipo:"", etq:"", busca:"", orden:"created_at.desc" };
       document.getElementById("f-busca").value = "";
-      ["marca","clase","etq"].forEach(function(k){ document.getElementById("f-"+k).value = ""; });
+      ["marca","clase","tipo","etq"].forEach(function(k){ document.getElementById("f-"+k).value = ""; });
       document.getElementById("f-orden").value = "created_at.desc";
       recargarArchivo();
     });
@@ -748,14 +842,89 @@ tbody tr:hover{background:var(--surface-3)}
       sel = {}; document.querySelectorAll(".pieza.sel").forEach(function(x){ x.classList.remove("sel"); });
       pintarSel();
     });
-    document.getElementById("sel-usar").addEventListener("click", function(){
-      alert(Object.keys(sel).length + " pieza(s) seleccionadas.\n\n" +
-            "El siguiente paso es crear la pieza en el editor con este material.");
-    });
+    document.getElementById("sel-validar").addEventListener("click", validarSeleccion);
+    document.getElementById("sel-historia").addEventListener("click", crearHistoria);
 
     await traerPagina();
   }
   var cargarArchivo = iniciarArchivo;
+
+  /* ---------- historias (editor) ---------- */
+  var historiasListo = false;
+  async function cargarHistorias(){
+    if(historiasListo) return;
+    historiasListo = true;
+    var c = document.getElementById("editor-historias");
+    try{
+      var hs = await api("mkt_historia?select=id,nombre,marca,formato,estado,cuenta_destino,"+
+                         "created_at,mkt_historia_pieza(pieza_id)&order=created_at.desc&limit=40");
+      if(!hs.length){
+        c.innerHTML = '<div class="pendiente">Todavía no hay ninguna historia. '+
+          'Ve a <b>Archivo</b>, selecciona las piezas que quieras, valídalas y pulsa '+
+          '<b>Crear historia</b>.</div>';
+        return;
+      }
+      c.innerHTML = '<div class="tabla-caja"><table><thead><tr><th>Historia</th><th>Marca</th>'+
+        '<th>Formato</th><th class="num">Piezas</th><th>Estado</th><th>Creada</th></tr></thead>'+
+        '<tbody id="hist-tb"></tbody></table></div>';
+      var tb = document.getElementById("hist-tb");
+      hs.forEach(function(h){
+        var n = (h.mkt_historia_pieza||[]).length;
+        var color = h.marca==="sincretico" ? "var(--sinc)" : "var(--cp)";
+        tb.appendChild(el("<tr>"+
+          '<td class="ancho"><span style="display:inline-block;width:8px;height:8px;border-radius:4px;'+
+          'background:'+color+';margin-right:8px"></span>'+(h.nombre||"(sin nombre)")+"</td>"+
+          "<td>"+(h.marca==="sincretico"?"Sincrético":"Casa Pepe")+"</td>"+
+          "<td>"+(h.formato||"—")+"</td>"+
+          '<td class="num">'+n+"</td>"+
+          '<td><span class="estado e-listo">'+(h.estado||"borrador")+"</span></td>"+
+          "<td>"+(h.created_at||"").slice(0,10)+"</td></tr>"));
+      });
+    }catch(e){
+      c.innerHTML = '<div class="pendiente"><b>No se pudieron leer las historias.</b> Revisa tu sesión.</div>';
+    }
+  }
+
+  /* ---------- hoy ---------- */
+  var hoyListo = false;
+  async function cargarHoy(){
+    if(hoyListo) return;
+    hoyListo = true;
+    async function cuenta(filtro){
+      var r = await fetch(SB+"/rest/v1/mkt_pieza?select=id&"+filtro, {
+        headers:{ apikey:KEY, authorization:"Bearer "+tok(), range:"0-0", prefer:"count=exact" }});
+      if(!r.ok) throw new Error("HTTP "+r.status);
+      return (r.headers.get("content-range")||"").split("/")[1] || "0";
+    }
+    try{
+      var bruto = await cuenta("estado=eq.bruto");
+      var val   = await cuenta("estado=eq.validada");
+      var prog  = await cuenta("estado=eq.programado");
+      var pub   = await cuenta("estado=eq.publicado");
+      document.getElementById("hoy-programados").outerHTML =
+        '<div class="kpis"><div class="kpi"><div class="m">Sin clasificar</div><div class="n">'+bruto+
+        '</div><div class="m">Esperan validación</div></div>'+
+        '<div class="kpi"><div class="m">Validadas</div><div class="n">'+val+
+        '</div><div class="m">Listas para una historia</div></div>'+
+        '<div class="kpi"><div class="m">Programadas</div><div class="n">'+prog+
+        '</div><div class="m">Con fecha y cuenta</div></div>'+
+        '<div class="kpi"><div class="m">Publicadas</div><div class="n">'+pub+
+        '</div><div class="m">Ya salieron</div></div></div>';
+      var ult = await api("mkt_pieza?select=titulo,url,publicado_en,estado&estado=eq.publicado"+
+                          "&order=publicado_en.desc&limit=8");
+      var c = document.getElementById("hoy-publicado");
+      c.innerHTML = '<div class="piezas"></div>';
+      var g = c.firstChild;
+      ult.forEach(function(p){
+        g.appendChild(el('<div class="pieza">'+(p.url?'<img src="'+p.url+'" alt="" loading="lazy">':"")+
+          '<span class="marca-pt" style="background:var(--cp)"></span>'+
+          '<span class="estado e-pub chip">Publicada</span></div>'));
+      });
+    }catch(e){
+      document.getElementById("hoy-publicado").innerHTML =
+        '<div class="pendiente"><b>Revisa tu sesión.</b></div>';
+    }
+  }
 
   /* ---------- filtro por ubicación ---------- */
   async function ubicacion(){
@@ -764,7 +933,7 @@ tbody tr:hover{background:var(--surface-3)}
     }catch(e){ /* fail-open: no romper la pantalla */ }
   }
 
-  pestanas(); marcas(); ubicacion();
+  pestanas(); marcas(); ubicacion(); cargarHoy();
 })();
 </script>
 </body>
