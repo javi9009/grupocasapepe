@@ -25,12 +25,16 @@ var MULT_EB=5.5;
    La Serie D SÍ cobra dividendo. El supuesto: vestea el 75% de su tope de 69,720
    acciones —52,290— y las otras 17,430 se cancelan. Eso mueve los dos
    denominadores a la vez: la base que cobra sube y el total diluido baja.
-   El remanente sin suscribir (69,302) no cobra, pero sí participaría en una venta. */
+   El remanente sin suscribir (73,913 Serie B en Tesorería) no cobra, pero sí participaría en una venta. */
 var SERIE_D=69720, VEST=0.75;
 var SERIE_D_VIVA=SERIE_D*VEST;                 // 52,290 que cobran y valen
-var BASE=209578+SERIE_D_VIVA;                  // 261,868 con derechos económicos
-var ACC={jj:74346, pitao:43854, ae:22729, lj:22529, pontigu:19411, aldo:14416,
-         starseeker:8907, struchture:3386};
+/* 7-dic-2026 · EL ACTA MANDA: cuadro del punto 14 del acta de la Asamblea de
+   Refundación (6-oct-2026). 204,967 acciones suscritas con voto; precio de la
+   ronda $21.65 (4,527,500 / 209,160). */
+var PPS=4527500/209160;                        // $21.6461 ≈ $21.65 del acta
+var BASE=204967+SERIE_D_VIVA;                  // 257,257 con derechos económicos
+var ACC={jj:72184, pitao:39446, ae:17342, lj:23099, pontigu:17897, aldo:14416,
+         starseeker:8907, manzanilla:8655, struchture:3021};
 
 /* Lo aportado dentro de cada vehículo. El Pontigu se reconoce en acta por
    $7,518,290.26 —lo que de verdad pusieron sus socios— y Javier Puente absorbe
@@ -39,7 +43,9 @@ var ACC={jj:74346, pitao:43854, ae:22729, lj:22529, pontigu:19411, aldo:14416,
    paga con acciones de HBR en la asamblea, no con flujo. El Pontigu baja de
    $7,518,290 a $7,018,290 y Struchture de $4,245,000 a $3,745,000 —su posición
    en Struchture era de $500,000 en efectivo, no los $450,000 que tenía la base. */
-var PON_TODO=7018290, STR_TODO=4145000;
+/* 7-dic-2026 · Estanislao Masiá (AE Future) también pasa a tenencia directa en
+   la asamblea: sus $240,000 salen de El Pontigu, que baja a $6,778,290. */
+var PON_TODO=6778290, STR_TODO=4145000;
 
 /* Quién sale. El capital es el EXHIBIDO por cada persona; las acciones solo
    determinan el % de dividendo mientras cobra. Daniel Guiot está en los dos
@@ -51,39 +57,39 @@ var PON_TODO=7018290, STR_TODO=4145000;
 var SALEN=[
  {k:'Starseeker, S.L.U.', n:'Joaquín Canals', v:'Starseeker', cap:3384307, acc:8907,  tot:3384307},
  {k:'Aldo Gelover Escamilla', n:'Aldo Gelover Escamilla', v:'directo',    cap:5579666, acc:14416, tot:5579666},
- {k:'PON-ANGEL', n:'Ángel Álvarez Cadavieco', v:'El Pontigu', cap:500000,  acc:19411, tot:PON_TODO},
- {k:'PON-CASADO', n:'Pedro Miguel Casado', v:'El Pontigu', cap:500000,  acc:19411, tot:PON_TODO},
- {k:'PON-NABORI', n:'Nabori Medina Berrios', v:'El Pontigu', cap:500000,  acc:19411, tot:PON_TODO},
- {k:'PON-GUIOT', n:'Daniel Guiot Vial', v:'El Pontigu', cap:500000,  acc:19411, tot:PON_TODO},
- {k:'PON-ROBLEDO', n:'Marcos Robledo Gómez', v:'El Pontigu', cap:320000,  acc:19411, tot:PON_TODO},
- {k:'PON-AVELINO', n:'Avelino Fernández García', v:'El Pontigu', cap:209924,  acc:19411, tot:PON_TODO},
- {k:'PON-CALVE', n:'Esther Calvé Mortes', v:'El Pontigu', cap:200000,  acc:19411, tot:PON_TODO},
- {k:'PON-SANDRA', n:'Sandra Luz Sierra Arellano', v:'El Pontigu', cap:200000,  acc:19411, tot:PON_TODO},
- {k:'PON-MONICA', n:'Mónica Franco Mendoza', v:'El Pontigu', cap:100000,  acc:19411, tot:PON_TODO},
- {k:'STR-PPGA', n:'Pedro Pablo González Aguirregomezcorta', v:'Struchture',cap:500000,  acc:3386,  tot:STR_TODO},
- {k:'STR-CLAUSELL', n:'Alejandra Clausell Narro', v:'Struchture', cap:500000,  acc:3386,  tot:STR_TODO},
- {k:'STR-GUIOT', n:'Daniel Guiot Vial', v:'Struchture', cap:500000,  acc:3386,  tot:STR_TODO},
- {k:'STR-JFV', n:'Jaime Fernández-Villaverde Narvaiza', v:'Struchture', cap:500000,  acc:3386,  tot:STR_TODO},
- {k:'STR-VERGARA', n:'Carlos Ramón Vergara', v:'Struchture', cap:500000,  acc:3386,  tot:STR_TODO},
- {k:'STR-TONI', n:'Antonio Aguirregomezcorta', v:'Struchture', cap:500000,  acc:3386,  tot:STR_TODO},
- {k:'STR-BOSCH', n:'María del Mar Bosch Vega', v:'Struchture', cap:500000,  acc:3386,  tot:STR_TODO},
- {k:'STR-JPSANTO', n:'Juan Pablo Santoveña Domenech', v:'Struchture', cap:250000,  acc:3386,  tot:STR_TODO},
- {k:'STR-FSANTO', n:'Francisco Santoveña Domenech', v:'Struchture', cap:250000,  acc:3386,  tot:STR_TODO}
+ {k:'PON-ANGEL', n:'Ángel Álvarez Cadavieco', v:'El Pontigu', cap:500000,  acc:17897, tot:PON_TODO},
+ {k:'PON-CASADO', n:'Pedro Miguel Casado', v:'El Pontigu', cap:500000,  acc:17897, tot:PON_TODO},
+ {k:'PON-NABORI', n:'Nabori Medina Berrios', v:'El Pontigu', cap:500000,  acc:17897, tot:PON_TODO},
+ {k:'PON-GUIOT', n:'Daniel Guiot Vial', v:'El Pontigu', cap:500000,  acc:17897, tot:PON_TODO},
+ {k:'PON-ROBLEDO', n:'Marcos Robledo Gómez', v:'El Pontigu', cap:320000,  acc:17897, tot:PON_TODO},
+ {k:'PON-AVELINO', n:'Avelino Fernández García', v:'El Pontigu', cap:209924,  acc:17897, tot:PON_TODO},
+ {k:'PON-CALVE', n:'Esther Calvé Mortes', v:'El Pontigu', cap:200000,  acc:17897, tot:PON_TODO},
+ {k:'PON-SANDRA', n:'Sandra Luz Sierra Arellano', v:'El Pontigu', cap:200000,  acc:17897, tot:PON_TODO},
+ {k:'PON-MONICA', n:'Mónica Franco Mendoza', v:'El Pontigu', cap:100000,  acc:17897, tot:PON_TODO},
+ {k:'STR-PPGA', n:'Pedro Pablo González Aguirregomezcorta', v:'Struchture',cap:500000,  acc:3021,  tot:STR_TODO},
+ {k:'STR-CLAUSELL', n:'Alejandra Clausell Narro', v:'Struchture', cap:500000,  acc:3021,  tot:STR_TODO},
+ {k:'STR-GUIOT', n:'Daniel Guiot Vial', v:'Struchture', cap:500000,  acc:3021,  tot:STR_TODO},
+ {k:'STR-JFV', n:'Jaime Fernández-Villaverde Narvaiza', v:'Struchture', cap:500000,  acc:3021,  tot:STR_TODO},
+ {k:'STR-VERGARA', n:'Carlos Ramón Vergara', v:'Struchture', cap:500000,  acc:3021,  tot:STR_TODO},
+ {k:'STR-TONI', n:'Antonio Aguirregomezcorta', v:'Struchture', cap:500000,  acc:3021,  tot:STR_TODO},
+ {k:'STR-BOSCH', n:'María del Mar Bosch Vega', v:'Struchture', cap:500000,  acc:3021,  tot:STR_TODO},
+ {k:'STR-JPSANTO', n:'Juan Pablo Santoveña Domenech', v:'Struchture', cap:250000,  acc:3021,  tot:STR_TODO},
+ {k:'STR-FSANTO', n:'Francisco Santoveña Domenech', v:'Struchture', cap:250000,  acc:3021,  tot:STR_TODO}
 ];
 /* Quién se queda y cobra dividendo. Los refundadores pagan la recompra. */
 var QUEDAN=[
- {n:'Juan José Cué de la Fuente',  acc:74346, frac:1, ref:1, cap:1650000},
- {n:'PITAO · Jordi Sastre',        acc:43854, frac:1, ref:1, cap:6662464},
- {n:'AE Future · Estanislao Masiá',acc:22729, frac:1, ref:1, cap:3453746},
- {n:'Luis Javier Cué de la Fuente',acc:22529, frac:1, ref:1, cap:500000},
+ {n:'Juan José Cué de la Fuente',  acc:72184, frac:1, ref:1, cap:1562500},
+ {n:'PITAO · Jordi Sastre',        acc:39446, frac:1, ref:1, cap:6551557},
+ {n:'AE Future · Estanislao Masiá',acc:17342, frac:1, ref:1, cap:3555693},
+ {n:'Luis Javier Cué de la Fuente',acc:23099, frac:1, ref:1, cap:500000},
  /* lo que queda dentro de cada vehículo tras salir los suyos */
- {n:'El Pontigu (Javier, Estanis, Borchi, Óscar)', acc:18516, frac:3988366/PON_TODO, ref:0, cap:3988366},
+ {n:'El Pontigu (Javier, Borchi, Óscar)', acc:17897, frac:3748366/PON_TODO, ref:0, cap:3748366},
  {n:'Struchture (Cejudo y Javier)',                acc:3021,  frac:145000/STR_TODO,  ref:0, cap:145000},
  /* Manzanilla cobra dividendo por sus propias acciones: 895 de El Pontigu +
-    365 de Struchture + 7,660 suscritas en la refundación. No es refundador,
+    365 de Struchture + 7,395 suscritas en la refundación (8,655 en el acta). No es refundador,
     así que no paga la recompra. */
- {n:'Jorge Manzanilla (directo)',                  acc:8920,  frac:1, ref:0, cap:1170000},
- {n:'Serie D · vesting de Javier Puente',          acc:SERIE_D_VIVA, frac:1, ref:0, cap:1547333}
+ {n:'Jorge Manzanilla (directo)',                  acc:8655,  frac:1, ref:0, cap:1160100},
+ {n:'Serie D · vesting de Javier Puente',          acc:SERIE_D_VIVA, frac:1, ref:0, cap:1509167}
 ];
 
 /* Valuación de referencia a 2030, la misma que usa el panel de gobierno. Sirve
@@ -264,7 +270,7 @@ function comparativaFn(h, cfg){
     return (acc/totalEn(anio))*ME*(EB[anio]||0);
   }
   function acum(n, get){ var t=0; for(var i=0;i<n && i<ANIOS.length;i++) t+=get(i)||0; return t; }
-  var accU=100000/22.19343;   /* lo que compra una aportación de referencia */
+  var accU=100000/PPS;   /* lo que compra una aportación de referencia */
   var HOR=(cfg&&cfg.anios)||[4,6,8];
   return HOR.map(function(n){
     var divU=0;
@@ -288,7 +294,7 @@ function comparativaFn(h, cfg){
     var accRef=suelto ? Math.max(accDil, h.accObj||0) : (h.accTot||0);
     var refRef=false;
     if(suelto && accRef<=accDil+0.5){ accRef=accDil+accU; refRef=true; }
-    var suscD =suelto ? Math.max(0, accRef-accDil)*22.19343 : (h.susc||0);
+    var suscD =suelto ? Math.max(0, accRef-accDil)*PPS : (h.susc||0);
     var divRefD=0, divDilD=0;
     if(suelto) for(var j=0;j<n && j<ANIOS.length;j++){
       var pro=(1-PN/100)*base.filas[j].flc/BASE;
@@ -326,7 +332,7 @@ window.RECOMPRA={
   PERSONAS:(function(){ var v={},n=0; SALEN.forEach(function(s){ if(!v[s.n]){v[s.n]=1;n++;} }); return n; })(),
   VALFUT:VALFUT, DESC:DESC, SERIE_D:SERIE_D, SERIE_D_VIVA:SERIE_D_VIVA, VEST:VEST,
   PON_TODO:PON_TODO, STR_TODO:STR_TODO, ACC:ACC,
-  money:money, mC:mC, pc:pc, corrida:corrida, REFTOT:348600, REFPPS:22.19343,
+  money:money, mC:mC, pc:pc, corrida:corrida, REFTOT:348600, REFPPS:PPS,
   EB:EB, MULT_EB:MULT_EB,
   /* ── Escenario: ¿y si saliera un socio que hoy se queda? ─────────────────
      Lo que recupera es lo EXHIBIDO, no lo comprometido: si no suscribe, esa
@@ -334,10 +340,10 @@ window.RECOMPRA={
      hipótesis lleva sus acciones y su capital ya netos de la suscripción
      pendiente. Es una estimación para ese socio: el plan del resto no se toca. */
   HIPOTESIS:{
-    'PITAO, S.A.P.I. de C.V.':        {n:'PITAO · Jordi Sastre',        cap:6034057, acc:15539, tot:6034057, quita:'PITAO · Jordi Sastre',         susc:628407,  accSusc:28315, accTot:43854},
-    'AE Future, S.A. de C.V.':        {n:'AE Future · Estanislao Masiá',cap:3128193, acc:8061,  tot:3128193, quita:'AE Future · Estanislao Masiá', susc:325553,  accSusc:14668, accTot:22729},
-    'Juan José Cué de la Fuente':     {n:'Juan José Cué de la Fuente',  cap:1150000, acc:51815, tot:1150000, quita:'Juan José Cué de la Fuente',    susc:500000,  accSusc:22531, accTot:74346},
-    'Luis Javier Cué de la Fuente':   {n:'Luis Javier Cué de la Fuente',cap:500000,  acc:22529, tot:500000,  quita:'Luis Javier Cué de la Fuente',  susc:0,       accSusc:0, accTot:22529},
+    'PITAO, S.A.P.I. de C.V.':        {n:'PITAO · Jordi Sastre',        cap:6034057, acc:15539, tot:6034057, quita:'PITAO · Jordi Sastre',         susc:517500,  accSusc:23907, accTot:39446},
+    'AE Future, S.A. de C.V.':        {n:'AE Future · Estanislao Masiá',cap:3368193, acc:8680,  tot:3368193, quita:'AE Future · Estanislao Masiá', susc:187500,  accSusc:8662, accTot:17342},
+    'Juan José Cué de la Fuente':     {n:'Juan José Cué de la Fuente',  cap:1150000, acc:53127, tot:1150000, quita:'Juan José Cué de la Fuente',    susc:412500,  accSusc:19057, accTot:72184},
+    'Luis Javier Cué de la Fuente':   {n:'Luis Javier Cué de la Fuente',cap:500000,  acc:23099, tot:500000,  quita:'Luis Javier Cué de la Fuente',  susc:0,       accSusc:0, accTot:23099},
     /* Los dos que ya pidieron la salida. Su puerta real es salirse; refundar y
        quedarse son el escenario. accObj = las acciones con las que volverían a
        su % de 2022: Starseeker las trae del acta (7.05% = 24,576); Aldo sale de
