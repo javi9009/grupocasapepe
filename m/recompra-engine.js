@@ -122,7 +122,7 @@ function corrida(cfg){ return corridaCon(SALEN, QUEDAN, cfg); }
 function corridaCon(SALEN, QUEDAN, cfg){
   cfg=cfg||{};
   var BOTE=cfg.BOTE!=null?cfg.BOTE:0.25,
-      PNv =cfg.PNv !=null?cfg.PNv :22.89,   /* $10,150,000 sobre $44,340,466 */
+      PNv =cfg.PNv !=null?cfg.PNv :25.15,   /* $11,150,000 sobre $44,340,466 (acta, punto 7) */
       DEUDA=cfg.DEUDA!=null?cfg.DEUDA:750000;
   var dil=1-PNv/100;
   var est=SALEN.map(function(s){
@@ -259,7 +259,7 @@ function comparativaFn(h, cfg){
      remodelación, menos las que se van cancelando conforme cada socio que sale
      queda liquidado. Quien se queda no solo cobra dividendo: su trozo del
      pastel crece cada vez que se recompra a alguien. */
-  var PN=(cfg&&cfg.PNv!=null)?cfg.PNv:22.89;
+  var PN=(cfg&&cfg.PNv!=null)?cfg.PNv:25.15;
   var TOTPOST=TOTDIL/(1-PN/100);
   var accSale=SALEN.map(function(x){ return x.acc*(x.cap/x.tot); });
   /* 7-dic-2026 · Pacto 9.7: las acciones de los que salen NO se cancelan; se
