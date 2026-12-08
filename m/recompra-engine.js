@@ -76,20 +76,24 @@ var SALEN=[
  {k:'STR-JPSANTO', n:'Juan Pablo Santoveña Domenech', v:'Struchture', cap:250000,  acc:3021,  tot:STR_TODO},
  {k:'STR-FSANTO', n:'Francisco Santoveña Domenech', v:'Struchture', cap:250000,  acc:3021,  tot:STR_TODO}
 ];
-/* Quién se queda y cobra dividendo. Los refundadores pagan la recompra. */
+/* Quién se queda y cobra dividendo. 7-dic-2026 · Pacto de Socios 2026, cláusula 9.3:
+   la recompra la pagan los SOCIOS COMPRADORES (ref:1) —Juan José Cué, Luis Javier
+   Cué, Jorge Manzanilla y Javier Puente (por sí y por El Pontigu y Struchture)—.
+   PITAO y AE Future (ref:0) cobran su dividendo íntegro: ni pagan la recompra ni
+   reciben las acciones de los que salen. */
 var QUEDAN=[
  {n:'Juan José Cué de la Fuente',  acc:72184, frac:1, ref:1, cap:1562500},
- {n:'PITAO · Jordi Sastre',        acc:39446, frac:1, ref:1, cap:6551557},
- {n:'AE Future · Estanislao Masiá',acc:17342, frac:1, ref:1, cap:3555693},
+ {n:'PITAO · Jordi Sastre',        acc:39446, frac:1, ref:0, cap:6551557},
+ {n:'AE Future · Estanislao Masiá',acc:17342, frac:1, ref:0, cap:3555693},
  {n:'Luis Javier Cué de la Fuente',acc:23099, frac:1, ref:1, cap:500000},
  /* lo que queda dentro de cada vehículo tras salir los suyos */
- {n:'El Pontigu (Javier, Borchi, Óscar)', acc:17897, frac:3748366/PON_TODO, ref:0, cap:3748366},
- {n:'Struchture (Cejudo y Javier)',                acc:3021,  frac:145000/STR_TODO,  ref:0, cap:145000},
+ {n:'El Pontigu (Javier, Borchi, Óscar)', acc:17897, frac:3748366/PON_TODO, ref:1, cap:3748366},
+ {n:'Struchture (Cejudo y Javier)',                acc:3021,  frac:145000/STR_TODO,  ref:1, cap:145000},
  /* Manzanilla cobra dividendo por sus propias acciones: 895 de El Pontigu +
-    365 de Struchture + 7,395 suscritas en la refundación (8,655 en el acta). No es refundador,
-    así que no paga la recompra. */
- {n:'Jorge Manzanilla (directo)',                  acc:8655,  frac:1, ref:0, cap:1160100},
- {n:'Serie D · vesting de Javier Puente',          acc:SERIE_D_VIVA, frac:1, ref:0, cap:1509167}
+    365 de Struchture + 7,395 suscritas en la refundación (8,655 en el acta). Es Socio Comprador
+    conforme al Pacto (9.3). */
+ {n:'Jorge Manzanilla (directo)',                  acc:8655,  frac:1, ref:1, cap:1160100},
+ {n:'Serie D · vesting de Javier Puente',          acc:SERIE_D_VIVA, frac:1, ref:1, cap:1509167}
 ];
 
 /* Valuación de referencia a 2030, la misma que usa el panel de gobierno. Sirve
@@ -258,16 +262,22 @@ function comparativaFn(h, cfg){
   var PN=(cfg&&cfg.PNv!=null)?cfg.PNv:22.89;
   var TOTPOST=TOTDIL/(1-PN/100);
   var accSale=SALEN.map(function(x){ return x.acc*(x.cap/x.tot); });
-  function totalEn(anio){
+  /* 7-dic-2026 · Pacto 9.7: las acciones de los que salen NO se cancelan; se
+     transmiten a los Socios Compradores a prorrata de su tenencia. El total de
+     acciones no baja: crecen solo las de los compradores. */
+  function fueraEn(anio){
     var fuera=0;
     base.est.forEach(function(e,i){ if(e.liq && e.liq<=anio) fuera+=accSale[i]; });
-    return TOTPOST-fuera;
+    return fuera;
   }
+  var accComp=QUEDAN.reduce(function(t,q){ return t+(q.ref?q.acc*q.frac:0); },0);
+  function totalEn(anio){ return TOTPOST; }
   /* El múltiplo de EBITDA con el que se valora una participación es un supuesto,
      así que viaja en cfg: el portal usa 5.5 y el deck de la asamblea 5.4. */
   var ME=(cfg&&cfg.multEb!=null)?cfg.multEb:MULT_EB;
-  function valorAcc(acc, anio){
-    return (acc/totalEn(anio))*ME*(EB[anio]||0);
+  function valorAcc(acc, anio, comprador){
+    var a=(comprador && accComp>0) ? acc*(1+fueraEn(anio)/accComp) : acc;
+    return (a/totalEn(anio))*ME*(EB[anio]||0);
   }
   function acum(n, get){ var t=0; for(var i=0;i<n && i<ANIOS.length;i++) t+=get(i)||0; return t; }
   var accU=100000/PPS;   /* lo que compra una aportación de referencia */
@@ -300,7 +310,8 @@ function comparativaFn(h, cfg){
       var pro=(1-PN/100)*base.filas[j].flc/BASE;
       divRefD += accRef*pro; divDilD += accDil*pro;
     }
-    var vRef=valorAcc(accRef, hasta), vDil=valorAcc(accDil, hasta);
+    var esComp=!suelto && iq>=0 && !!QUEDAN[iq].ref;   /* solo los Socios Compradores reciben las acciones */
+    var vRef=valorAcc(accRef, hasta, esComp), vDil=valorAcc(accDil, hasta);
     /* Lo que rinde cada peso nuevo que se aporte a la ronda, al precio del acta.
        Entra como acción sin más: cobra prorrata y vale su parte del EBITDA. */
     for(var j=0;j<n && j<ANIOS.length;j++){
