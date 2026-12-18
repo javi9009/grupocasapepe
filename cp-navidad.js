@@ -73,6 +73,18 @@
     'font-size:12.5px;letter-spacing:.05em;text-transform:uppercase;line-height:1.3}'+
   '@media(min-width:620px){.nv-tarj{flex:0 0 224px}.nv-fin{flex:0 0 160px}}'+
   '@media (prefers-reduced-motion:no-preference){.nv-tarj{transition:transform .16s ease}.nv-tarj:hover{transform:translateY(-2px)}}';
+  /* LA CABECERA Y EL FONDO, DEL MISMO VERDE. Javi, 18-dic-2026: «pon el de
+     welcome to casa pepe de header negro del mismo color verde y fondo que el
+     especial de navidad para que tenga continuidad, y si puedes pon toda la app
+     de ese fondo». Sólo cambia el color: ni alto, ni texto, ni posición. Las
+     tarjetas blancas se quedan blancas; lo que estaba escrito en tinta directo
+     sobre el fondo pasa a crema para que se siga leyendo. */
+  document.documentElement.setAttribute('data-navidad', '1');
+  css += 'html[data-navidad] header.top,html[data-navidad] .apsh-top{background:#1D6B4A}'+
+         'html[data-navidad] body{background:#1D6B4A}'+
+         'html[data-navidad] .seclab,html[data-navidad] .sv-lab{color:#FDF6EA}'+
+         'html[data-navidad] .secdice,html[data-navidad] .sv-dice{color:rgba(253,246,234,.8)}'+
+         'html[data-navidad] .t10{color:#FDF6EA}';
   var st = document.createElement('style'); st.id = 'nvEstilo'; st.textContent = css;
   (document.head || document.documentElement).appendChild(st);
 
