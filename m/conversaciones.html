@@ -411,9 +411,19 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     });
     html+='</div>';
     var uMail=null; h.ms.forEach(function(x){ if(x.canal==='mail'&&x.direccion==='in') uMail=x; }); h.ultMail=uMail;
-    if(uMail){
+    var uIg=null; h.ms.forEach(function(x){ if(x.canal==='instagram'&&x.direccion==='in') uIg=x; }); h.ultIg=uIg;
+    /* Se contesta por donde escribió la última vez; si escribió por los dos, se puede elegir. */
+    var porIg=uIg && (!uMail || (h.respCanal?h.respCanal==='instagram':new Date(uIg.fecha)>new Date(uMail.fecha)));
+    var elige=(uIg&&uMail)?'<div class="linea"><label for="rCanal">Responder por</label><select class="sel" id="rCanal"><option value="mail"'+(porIg?'':' selected')+'>Correo</option><option value="instagram"'+(porIg?' selected':'')+'>Instagram</option></select></div>':'';
+    if(porIg){
+      var horas=(Date.now()-new Date(uIg.fecha).getTime())/3600000;
+      html+='<div class="resp">'+elige
+        +'<div class="linea"><span>Instagram · desde @'+esc(uIg.buzon)+' para '+esc(h.nombre)+'</span>'+(horas>24?'<span class="nota mal">Su último mensaje es de hace más de 24 horas: Instagram no dejará enviar hasta que vuelva a escribir.</span>':'')+'</div>'
+        +'<textarea id="rTxt" aria-label="Respuesta por Instagram" placeholder="Escribe la respuesta" maxlength="1000"></textarea>'
+        +'<div class="fila-b"><button class="btn" id="bEnviarIg">Enviar por Instagram</button><span class="nota" id="rNota" role="status"></span></div></div>';
+    }else if(uMail){
       var ops=REMIT.slice(); var pref=ops.indexOf(uMail.buzon)>=0?uMail.buzon:(ops[0]||'');
-      html+='<div class="resp">'
+      html+='<div class="resp">'+elige
         +(ops.length?'<div class="linea"><label for="rDesde">Desde</label><select class="sel" id="rDesde">'+ops.map(function(o){return '<option value="'+esc(o)+'"'+(o===pref?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>'
           +'<span>para '+esc(h.correo||'')+'</span><button class="lk" id="bCc" type="button" aria-expanded="false">Con copia</button><span id="rAviso"></span>'
           +(ETAPAS[h.clave]?'<select class="sel" id="rPre" aria-label="Correo prediseñado" style="margin-left:auto"><option value="">Correo prediseñado…</option></select>':'')+'</div>'
@@ -423,7 +433,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
         +'<textarea id="rTxt" aria-label="Respuesta por correo" placeholder="Escribe la respuesta"></textarea>'
         +'<div class="fila-b"><button class="btn" id="bEnviar">Enviar correo</button><span class="nota" id="rNota" role="status"></span></div></div>';
     }else{
-      html+='<div class="pie">'+(h.canales.indexOf('instagram')>=0?'Los mensajes de Instagram todavía se contestan desde Instagram.':'Esta conversación no tiene un mensaje recibido al que contestar.')+'</div>';
+      html+='<div class="pie">'+'Esta conversación no tiene un mensaje recibido al que contestar.'+'</div>';
     }
     $('chat').innerHTML=html;
     var ms=$('msgs'); ms.scrollTop=ms.scrollHeight;
@@ -569,7 +579,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   }
   $('etapas').addEventListener('click',clic);
   $('filtros').addEventListener('click',clic);
-  $('chat').addEventListener('change',function(e){ var h=hiloSel(); if(!h) return; if(e.target.id==='rDesde') avisoCopia(h); if(e.target.id==='rPre') eligePre(h); });
+  $('chat').addEventListener('change',function(e){ var h=hiloSel(); if(!h) return; if(e.target.id==='rDesde') avisoCopia(h); if(e.target.id==='rPre') eligePre(h); if(e.target.id==='rCanal'){ h.respCanal=e.target.value; pintaChat(); } });
   $('filtros').addEventListener('change',function(e){
     if(e.target.id==='bPend') F.pend=e.target.checked; else if(e.target.dataset.g) F[e.target.dataset.g]=e.target.value; else return;
     pintaFiltros(); pintaLista();
@@ -612,6 +622,18 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   $('chat').addEventListener('click',async function(e){
     if(e.target.id==='bVolver'){ $('app').classList.remove('abierto'); return; }
     if(e.target.id==='bCc'){ var c=$('rCcs'); c.classList.toggle('ver'); e.target.setAttribute('aria-expanded',c.classList.contains('ver')); return; }
+    if(e.target.id==='bEnviarIg'){
+      var hi=hiloSel(), ti=$('rTxt').value.trim(), ni=$('rNota'); if(!hi||!hi.ultIg) return;
+      if(!ti){ ni.className='nota mal'; ni.textContent='Escribe la respuesta antes de enviar.'; return; }
+      e.target.disabled=true; ni.className='nota'; ni.textContent='Enviando…';
+      var ri=await fetch(SB+'/functions/v1/conv-ig-responder',{method:'POST',headers:hdr(),body:JSON.stringify({id:hi.ultIg.id,texto:ti})}).then(function(x){return x.json();}).catch(function(){return {ok:false,error:'Sin respuesta del servidor'};});
+      if(ri&&ri.ok){
+        var mi={id:'tmp'+Date.now(),canal:'instagram',buzon:hi.ultIg.buzon,ext_hilo:hi.ultIg.ext_hilo,direccion:'out',de_nombre:hi.ultIg.buzon,para:ri.enviado_a,texto:ti,fecha:new Date().toISOString()};
+        hi.ms.push(mi); hi.ultimo=mi; hi.fecha=mi.fecha; hi.pendiente=false;
+        pintaLista(); pintaChat(); var n4=$('rNota'); if(n4){ n4.className='nota bien'; n4.textContent='Enviado a '+ri.enviado_a+'.'; }
+      }else{ e.target.disabled=false; ni.className='nota mal'; ni.textContent=(ri&&ri.error)||'No se pudo enviar.'; }
+      return;
+    }
     if(e.target.id!=='bEnviar') return;
     var h=hiloSel(), t=$('rTxt').value.trim(), n=$('rNota');
     var pre=$('rPre')&&$('rPre').value, ep=h&&ETAPAS[h.clave];
