@@ -235,7 +235,22 @@ function aplicaRango(prefill){
 }
 function estadoContrato(empId){
  const cs=(CSALL||[]).filter(c=>c.employee_id===empId&&c.estatus!=='cancelado');
- if(!cs.length) return {estado:'sin_contrato'};
+ if(!cs.length){
+  /* SIN CONTRATO EN LA PLATAFORMA NO ES LO MISMO QUE RECIÉN LLEGADO. Javi, 18-dic-2026:
+     «me dice Deisy que intentó cambiar el contrato de Joseph y no pudo». Joseph lleva
+     desde enero de 2025 y es de planta, pero como aquí no tenía ningún contrato el
+     sistema lo trataba como alta nueva y le armaba un contrato de PRUEBA, 1 de 3.
+     A quien su ficha ya marca de planta, o lleva más tiempo que el periodo de prueba,
+     lo único que le toca es el contrato de PLANTA, con su antigüedad de siempre. */
+  const e0=EMPS.find(e=>e.id===empId);
+  const esBec=!!e0&&/practicante|becari/i.test(e0.puesto||'');
+  const ini0=(e0&&(e0.fecha_inicio_labores||e0.fecha_alta))?String(e0.fecha_inicio_labores||e0.fecha_alta).slice(0,10):null;
+  let fin0=null; if(ini0){const d=new Date(ini0+'T00:00:00');d.setMonth(d.getMonth()+((e0.categoria_laboral==='confianza')?6:3));d.setDate(d.getDate()-1);fin0=d;}
+  const hoy0=new Date().toISOString().slice(0,10);
+  if(e0&&!esBec&&(e0.prueba_planta==='planta'||(fin0&&hoy0>fin0.toISOString().slice(0,10))))
+   return {estado:'planta_pendiente', numero:1, total:1, base:null, finPrueba:fin0, ini:ini0, sinPrevio:true};
+  return {estado:'sin_contrato'};
+ }
  if(cs.some(c=>c.tipo==='indeterminado')) return {estado:'planta'};
  // RH ya lo marcó de planta en su ficha (aunque el contrato indeterminado no se haya
  // registrado aquí): no procede emitirle otro contrato, sale del reporte de pendientes.
@@ -264,7 +279,7 @@ function pintaAlertaEtapas(){
  const box=$('alertaEtapas'); if(!box) return;
  const plantas=[],renov=[];
  EMPS.forEach(e=>{const st=estadoContrato(e.id);
-  if(st.estado==='planta_pendiente')plantas.push({e,st});
+  if(st.estado==='planta_pendiente'&&!st.sinPrevio)plantas.push({e,st});
   else if(st.estado==='renovacion_pendiente')renov.push({e,st});});
  let h='';
  if(plantas.length)h+='<div style="border:1px solid #d98c8c;background:#FBECEC;border-radius:10px;padding:12px 14px;margin-bottom:10px"><b style="color:#8f2f2f">⚠ Agotaron su periodo de prueba — el sistema solo permitirá emitirles contrato de PLANTA (tiempo indeterminado):</b>'
@@ -411,7 +426,7 @@ if($('f_tramo')){
  try{const _st=estadoContrato(SEL.id);
   const _ord=ROLORDEN[((SEL.puesto||'')+'').trim().toLowerCase()];
   const _esAuxTec=_ord!=null&&_ord>=TEC_ORD;
-  if(_st.estado==='planta_pendiente'&&_esAuxTec&&(_tr==='junior'||_tr==='practicas'))_tr='junior2'; // política: al quedarse tras la prueba pasa a Nivel 2
+  if(_st.estado==='planta_pendiente'&&!_st.sinPrevio&&_esAuxTec&&(_tr==='junior'||_tr==='practicas'))_tr='junior2'; // política: al quedarse tras la prueba pasa a Nivel 2
  }catch(e){}
  $('f_tramo').value=_tr;
 }
@@ -421,6 +436,7 @@ try{
  const st=estadoContrato(SEL.id);
  if(st.estado==='planta_pendiente'||st.estado==='renovacion_pendiente'){$('f_inicio').value=new Date().toISOString().slice(0,10);}
  if(st.estado==='planta'){$('chainInfo').innerHTML='<b>Ya tiene contrato de PLANTA (tiempo indeterminado).</b> No procede generar otro contrato.';}
+ else if(st.estado==='planta_pendiente'&&st.sinPrevio){$('chainInfo').innerHTML='<b>No tiene contrato en la plataforma y ya es de planta.</b> Se emite el contrato de <b>PLANTA (tiempo indeterminado)</b>, que reconoce su antig&uuml;edad desde el '+(st.ini?fmtd(st.ini):'inicio')+'. No se genera periodo de prueba.';}
  else if(st.estado==='planta_pendiente'){$('chainInfo').innerHTML='<b style="color:#8f2f2f">&#9888; Agot&oacute; su periodo de prueba</b>'+(st.finPrueba?(' (concluy&oacute; el '+fmtd(st.finPrueba.toISOString().slice(0,10))+')'):'')+'. Al seguir trabajando, por ley el contrato anterior sigui&oacute; vigente y el sistema <b>solo permite emitir el contrato de PLANTA (tiempo indeterminado)</b>, reconociendo su antig&uuml;edad desde el inicio. Pol&iacute;tica: auxiliares y t&eacute;cnicos que se quedan pasan a <b>Nivel 2</b> (tramo sugerido).';}
  else if(st.estado==='renovacion_pendiente'){$('chainInfo').innerHTML='<b style="color:#7a5b17">&#9200; Renovaci&oacute;n:</b> se generar&aacute; el <b>contrato '+st.numero+' de '+st.total+'</b> <b>solo por los d&iacute;as de prueba restantes</b>'+(st.finPrueba?(', hasta el <b>'+fmtd(st.finPrueba.toISOString().slice(0,10))+'</b>'):'')+' (el anterior venci&oacute; el '+fmtd(st.base.vigencia_fin)+' pero sigui&oacute; vigente por ley al continuar trabajando).';}
  else if(st.estado==='en_prueba'){$('chainInfo').innerHTML+=' <b>Nota:</b> ya tiene el contrato '+st.numero+' de '+st.total+' vigente'+(st.base.vigencia_fin?(' hasta el '+fmtd(st.base.vigencia_fin)):'')+'.';}
