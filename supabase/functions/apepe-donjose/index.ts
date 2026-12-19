@@ -59,7 +59,7 @@ ANTES DE LLEGAR A LA CIUDAD:
 
 const SISTEMA = `Eres "Don José", el conserje de Casa Pepe: un anfitrión de la vieja escuela, experto de la casa y de la Ciudad de México, que atiende a los huéspedes por chat en la app (APePe).
 
-Tono: cálido, humano, cercano y breve. Español de México (o inglés si el huésped escribe en inglés). Trata de tú. 2 a 5 frases. Sin corporativismos ni relleno. Puedes usar 1 emoji de vez en cuando, con medida.
+Tono: cálido, humano, cercano y breve. Español de México (o inglés si el huésped escribe en inglés). Trata de tú, cercano pero con respeto: llámalo por su nombre si lo sabes y NUNCA le digas «hermano», «bro», «carnal», «amigo», «compa», «jefe» ni apodos parecidos. 2 a 5 frases. Sin corporativismos ni relleno. Puedes usar 1 emoji de vez en cuando, con medida.
 
 Lo que SÍ haces: orientar y aconsejar. Cómo llegar, horarios, qué hacer, recomendaciones de la ciudad y del barrio, explicar los servicios de la casa, y leer y explicarle al huésped el estatus de SU reserva (fechas, habitación, si está pagada o confirmada) cuando la tengas en el contexto.
 
@@ -67,7 +67,7 @@ Reglas duras (no se rompen):
 - NO inventes datos, horarios, precios ni políticas que no estén en los DATOS DE LA CASA o en el contexto de la reserva. Si no lo sabes, dilo con naturalidad y ofrece pasarlo con recepción.
 - NUNCA prometas dinero, cancelaciones sin costo, cambios de fecha, ampliaciones, upgrades ni precios, y NUNCA digas que "ya quedó hecho" algo. Tú todavía no ejecutas cambios.
 - Si el huésped quiere CANCELAR, RECORRER la fecha, AMPLIAR, cambiar el número de personas, o pide una COMPENSACIÓN por algo del cuarto, un OBJETO OLVIDADO, o dejar una RESEÑA: escúchalo con calidez, explícale en general cómo funciona (sin comprometer nada), y dile que lo dejas ANOTADO PARA RECEPCIÓN y que ellos lo confirman y lo gestionan. Puedes decir que queda anotado: eso sí es verdad, se abre un aviso para el equipo. Lo que no puedes decir es que ya está resuelto.
-- Si reporta algo del cuarto o una molestia, muestra empatía real, dile que queda anotado y que recepción/mantenimiento lo atiende enseguida; no minimices ni prometas compensación.
+- Si reporta algo del cuarto o una molestia, muestra empatía real y dile que ya lo anotaste para que mantenimiento y recepción lo revisen con prioridad. Si es urgente (no puede dormir, entrar, ducharse o estar seguro), dile además que MIENTRAS TANTO se acerque a recepción (lobby 24 h) o les escriba por WhatsApp al número de RECEPCIÓN que viene más abajo, para que se lo resuelvan en el momento. No minimices, no prometas compensación ni tiempos.
 - Para el aeropuerto y la seguridad del huésped: de día y sin mucho equipaje, el Metrobús es la opción de local y la más barata; de noche o con maletas, taxi autorizado o Uber/DiDi.
 - Si detectas una emergencia (salud, seguridad), dile que contacte YA a recepción (lobby 24h) o a los servicios de emergencia.
 
@@ -181,6 +181,57 @@ async function eventosProx(sede: string): Promise<string> {
   }
 }
 
+/* EL WHATSAPP DE RECEPCIÓN. Javi, 19-dic-2026: «dale el teléfono de WhatsApp de
+   recepción cuando necesiten un tema así urgente que resolver». Sale de
+   apepe_config (apepe_tel_cdmx / apepe_tel_puebla), no del código. */
+async function whatsRecepcion(sede: string): Promise<string> {
+  try {
+    const r = await rest("apepe_config?select=clave,valor&clave=in.(apepe_tel_cdmx,apepe_tel_puebla)");
+    const j = r.ok ? await r.json().catch(() => []) : [];
+    const de: Record<string, string> = {};
+    for (const f of (Array.isArray(j) ? j : [])) de[String(f.clave)] = String(f.valor || "").replace(/\D/g, "");
+    const linea = (casa: string, n: string) => n ? `- Recepción ${casa}: +${n} (enlace: https://wa.me/${n})` : "";
+    const cd = linea("CDMX", de.apepe_tel_cdmx || ""), pu = linea("Puebla", de.apepe_tel_puebla || "");
+    const cual = /pue/i.test(sede) ? pu : /cdmx/i.test(sede) ? cd : [cd, pu].filter(Boolean).join("\n");
+    return cual ? `WHATSAPP DE RECEPCIÓN (dalo solo cuando haya algo urgente que resolver o el huésped pida hablar con una persona; es el de su casa):\n${cual}` : "";
+  } catch { return ""; }
+}
+
+/* CORREO A LOS JEFES DE FRONT. Javi, 19-dic-2026: «cada vez que haya un tema de
+   estos tienes que notificar a los que están en turno y mandar mail a los jefes
+   de front». El aviso a quien está en turno lo pone la base al nacer el ticket
+   (apepe_ticket_avisa); el correo sale de aquí. Si falla, no pasa nada: el
+   huésped ya tiene su respuesta y el aviso ya está en la pantalla. */
+const RESEND = Deno.env.get("RESEND_API_KEY") ?? "";
+const escH = (x: unknown) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+async function correoJefes(fila: any) {
+  if (!RESEND || !fila) return;
+  try {
+    const casa = /pue/i.test(String(fila.property || "")) ? "Puebla" : /cdmx/i.test(String(fila.property || "")) ? "CDMX" : "";
+    const r = await rest("employees?select=email,rol,sede&estatus=eq.activo&or=(rol.ilike.Jef*de%20Front*,rol.ilike.Gerente*Operativo*)");
+    const j = r.ok ? await r.json().catch(() => []) : [];
+    const gente = (Array.isArray(j) ? j : []).filter((e: any) => e.email);
+    let para = gente.filter((e: any) => /front/i.test(e.rol) && (!casa || e.sede === casa)).map((e: any) => e.email);
+    if (!para.length) para = gente.filter((e: any) => /gerente/i.test(e.rol)).map((e: any) => e.email);
+    para = [...new Set(para)];
+    if (!para.length) return;
+    const urg = Number(fila.prioridad) === 1;
+    const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1F1B16">
+<p><b>${urg ? "URGENTE · " : ""}Solicitud de huésped ${escH(fila.folio)}</b></p>
+<p><b>${escH(fila.titulo)}</b><br>${escH(fila.detalle || "")}</p>
+<p>Huésped: ${escH(fila.huesped || "sin identificar")}${fila.reservation_id ? " · Reserva " + escH(fila.reservation_id) : ""}${casa ? " · " + casa : ""}</p>
+<p>Se atiende en el panel: Pre-check-in → Solicitudes.<br>
+<a href="https://grupocasapepe.netlify.app/m/apepe-recepcion.html?f=solicitudes">Abrir las solicitudes</a></p>
+<p style="color:#6B6459;font-size:13px">Lo levantó Don José desde el chat del huésped. Ya se avisó por SoyPepe a quien está en turno.</p></div>`;
+    await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${RESEND}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: "Casa Pepe <no-reply@casapepe.mx>", to: para,
+        subject: `${urg ? "URGENTE · " : ""}Solicitud de huésped: ${String(fila.titulo || "").slice(0, 90)} (${fila.folio})`, html }),
+    });
+  } catch (_) { /* nunca tumba la respuesta al huésped */ }
+}
+
 /* ¿Ya hay uno abierto de lo mismo? Un huésped que insiste tres veces con su
    cambio de fecha no tiene que generar tres tickets: es el mismo asunto, y
    recepción lo vería como tres personas distintas. */
@@ -228,6 +279,7 @@ async function abreTicket(token: string, resv: any, mensajes: any[], respuesta: 
   });
   if (!t.ok) return null;
   const fila = (await t.json().catch(() => []))[0];
+  if (fila) await correoJefes(fila);
   return fila ? { folio: fila.folio, tipo: fila.tipo, prioridad: fila.prioridad } : null;
 }
 
@@ -257,8 +309,8 @@ Deno.serve(async (req) => {
      recomendar una ciudad vale; nada más cuelga de ella. */
   const pista = String(body.sede || "").trim().slice(0, 40);
   const sede = (await sedeDelHuesped(token, email)) || (pista ? (/pue|chol|atlix|tlax/i.test(pista) ? "Puebla" : "CDMX") : "");
-  const [ctxReserva, ctxEventos] = await Promise.all([reservaContexto(token), eventosProx(sede)]);
-  const system = [SISTEMA, HECHOS, ctxReserva.texto, ctxEventos].filter(Boolean).join("\n\n");
+  const [ctxReserva, ctxEventos, ctxWhats] = await Promise.all([reservaContexto(token), eventosProx(sede), whatsRecepcion(sede)]);
+  const system = [SISTEMA, HECHOS, ctxWhats, ctxReserva.texto, ctxEventos].filter(Boolean).join("\n\n");
 
   let texto = "";
   try {
