@@ -55,9 +55,28 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .ficha h3{margin:0 0 8px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .ficha .dato{padding:8px 0;border-top:1px solid var(--surface-2);font-size:14px;overflow-wrap:anywhere}
 .ficha .dato b{display:block;font-size:12px;font-weight:600;color:var(--muted)}
+
+.fila2{display:flex;flex-wrap:wrap;gap:8px;padding:8px 16px;border-bottom:1px solid var(--rule);align-items:center}
+.chip.s{min-height:36px;font-size:13px;padding:0 12px}
+.sel{min-height:40px;padding:0 10px;border-radius:6px;border:1px solid var(--rule-2);background:var(--surface);font:inherit;color:var(--ink)}
+.tag.et{background:var(--accent-soft);color:#0d5a3f}
+.resp{padding:12px 18px;border-top:1px solid var(--rule);background:var(--surface);display:flex;flex-direction:column;gap:8px}
+.resp textarea{width:100%;min-height:96px;padding:10px 12px;border-radius:6px;border:1px solid var(--rule-2);font:inherit;color:var(--ink);resize:vertical}
+.resp .fila-b{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);font-weight:600}
+.btn[disabled]{opacity:.5;cursor:default}
+.btn.g{background:var(--surface);color:var(--ink);border-color:var(--rule-2)}
+.nota{font-size:13px;color:var(--muted)}
+.nota.mal{color:var(--bad);font-weight:600}
+.nota.bien{color:#0d5a3f;font-weight:600}
+.sug{padding:10px;border:1px solid var(--rule);border-radius:8px;margin-top:8px;font-size:13px;background:var(--surface-3)}
+.sug b{display:block;font-size:14px}
+.sug .btn{min-height:40px;margin-top:8px;font-size:13px;padding:0 12px}
+.ficha input[type=search]{width:100%;min-height:40px;padding:0 10px;border-radius:6px;border:1px solid var(--rule-2);font:inherit;margin-top:8px}
+.ficha .acc{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+@media (max-width:1100px){ .ficha{display:block;flex:0 0 100%;border-left:0;border-top:1px solid var(--rule)} .cuerpo{flex-wrap:wrap;overflow-y:auto} .lista{max-height:none} }
 .vacio{margin:auto;padding:40px 20px;text-align:center;color:var(--muted);max-width:420px}
 .volver{display:none;min-height:44px;padding:0 14px;border-radius:6px;border:1px solid var(--rule-2);background:var(--surface);font-weight:600;margin-bottom:10px}
-@media (max-width:1100px){ .ficha{display:none} }
 @media (max-width:760px){
   .lista{flex:1 1 100%;border-right:0}
   .chat{display:none}
@@ -73,6 +92,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     <h1>Conversaciones</h1>
     <div class="estado" id="estado" role="status">Cargando…</div>
   </div>
+  <div class="fila2" id="etapas" aria-label="Etapa del huésped"></div>
   <div class="filtros" id="filtros"></div>
   <div class="cuerpo">
     <div class="lista" id="lista" aria-label="Conversaciones"></div>
@@ -85,12 +105,19 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 (function(){
   var SB='https://rehophywchakfapivsbh.supabase.co', KEY='sb_publishable_BUSblqsDsVEokJr6yK8GIg_N34bGVWO';
   var DIAS=30;
-  var F={canal:'todos',tipo:'cliente',sede:'todas',pend:false,q:''};
-  var HILOS=[], SEL=null, UBIC=null;
+  var PROY=(new URLSearchParams(location.search).get('proyecto')||'').toLowerCase();
+  var SEDE_FIJA=(PROY==='cdmx'||PROY==='puebla')?PROY:'';
+  var F={canal:'todos',tipo:'cliente',sede:'todas',etapa:'todas',area:'todas',pend:false,q:''};
+  var PUEDE_DESC=false, HILOS=[], SEL=null, UBIC=null, ETAPAS={}, ESTADO={}, CUERPOS={}, SALIDAS={};
+  var ET={pre_booking:'Pre-booking',post_booking:'Ya reservó',por_llegar:'A punto de llegar',en_casa:'En casa',post_stay:'Post-stay'};
+  var AREAS={front:'Front',reservas:'Reservas',contabilidad:'Contabilidad',ecommerce:'E-commerce',experiencias:'Experiencias'};
 
   function sessTok(){ try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k&&/sb-.*-auth-token/.test(k)){ var v=JSON.parse(localStorage.getItem(k)||'null'); var s=v&&(v.currentSession||v); if(s&&s.access_token) return s.access_token; } } }catch(e){} return ''; }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function $(id){ return document.getElementById(id); }
+  function hdr(){ return {apikey:KEY,Authorization:'Bearer '+sessTok(),'Content-Type':'application/json'}; }
+  async function rpc(n,b){ var r=await fetch(SB+'/rest/v1/rpc/'+n,{method:'POST',headers:hdr(),body:JSON.stringify(b||{})}); var j=await r.json().catch(function(){return null;}); if(!r.ok) throw new Error((j&&j.message)||('http '+r.status)); return j; }
+  async function fn(b){ var r=await fetch(SB+'/functions/v1/conv-portal',{method:'POST',headers:hdr(),body:JSON.stringify(b)}); return await r.json().catch(function(){return {ok:false,error:'Sin respuesta del servidor'};}); }
 
   function hace(f){
     var d=(Date.now()-new Date(f).getTime())/60000;
@@ -101,6 +128,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     return new Date(f).toLocaleDateString('es-MX',{day:'numeric',month:'short'});
   }
   function fechaLarga(f){ return new Date(f).toLocaleString('es-MX',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}); }
+  function dia(f){ return f?new Date(f+'T12:00:00').toLocaleDateString('es-MX',{day:'numeric',month:'short'}):''; }
   function sedeDe(m){
     var p=(m.property||'').toLowerCase(); if(p) return p;
     var b=(m.buzon||'').toLowerCase();
@@ -113,7 +141,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 
   async function traer(){
     var desde=new Date(Date.now()-DIAS*86400000).toISOString();
-    var cols='id,canal,buzon,ext_hilo,direccion,de_email,de_nombre,para,asunto,texto,fecha,tipo,property,reservation_id';
+    var cols='id,canal,buzon,ext_hilo,direccion,de_email,de_nombre,para,asunto,texto,fecha,tipo,property';
     var todo=[], off=0, tok=sessTok();
     if(!tok) throw new Error('sesion');
     for(;;){
@@ -125,8 +153,14 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     }
     return todo;
   }
+  async function traerExtras(){
+    try{ var e=await rpc('conv_etapas',{}); ETAPAS={}; (e||[]).forEach(function(x){ ETAPAS[x.clave]=x; }); }catch(_){}
+    try{
+      var r=await fetch(SB+'/rest/v1/conv_hilo_estado?select=hilo,descartado,area&limit=5000',{headers:{apikey:KEY,Authorization:'Bearer '+sessTok()}});
+      if(r.ok){ ESTADO={}; (await r.json()).forEach(function(x){ ESTADO[x.hilo]=x; }); }
+    }catch(_){}
+  }
 
-  var SALIDAS={};
   function agrupar(ms){
     var mapa={}; SALIDAS={};
     ms.forEach(function(m){
@@ -142,122 +176,189 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
       var h=mapa[k]; h.ms.sort(function(a,b){return new Date(a.fecha)-new Date(b.fecha);});
       var ult=h.ms[h.ms.length-1], ent=h.ms.filter(function(x){return x.direccion==='in';});
       var ref=ent[0]||h.ms[0];
-      h.ultimo=ult; h.fecha=ult.fecha;
+      h.ultimo=ult; h.fecha=ult.fecha; h.ultEnt=ent[ent.length-1]||null;
       h.sede=sedeDe(ref);
       h.tipo=(ref.tipo==='factura'||ref.tipo==='proveedor')?ref.tipo:'cliente';
-      /* Una cotización para un grupo es un cliente que pide precio, no un proveedor. */
       if(h.tipo==='proveedor' && h.ms.some(function(x){return /cotiza/i.test(x.asunto||'');})) h.tipo='grupo';
       if(h.canal==='instagram'){
-        h.nombre=ent.length?('@'+(ent[0].de_nombre||'')):('@'+String(ult.para||'').split(',')[0].trim());
-        h.contacto='Instagram de '+h.buzon;
+        var u=ent.length?(ent[0].de_nombre||''):String(ult.para||'').split(',')[0].trim();
+        h.nombre='@'+u; h.clave='ig:'+u.toLowerCase(); h.contacto='Instagram de '+h.buzon; h.nombreBusca=u;
       }else{
         h.nombre=ent.length?(ent[0].de_nombre||ent[0].de_email||'Sin nombre'):String(ult.para||'').split(',')[0].replace(/<.*>/,'').replace(/"/g,'').trim()||'Sin nombre';
-        h.correo=ent.length?ent[0].de_email:'';
-        h.contacto=h.correo||'';
+        h.correo=ent.length?ent[0].de_email:(String(ult.para||'').toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/)||[''])[0];
+        h.clave=(h.correo||'').toLowerCase(); h.contacto=h.correo||''; h.nombreBusca=h.nombre;
       }
       h.asunto=(h.ms.find(function(x){return x.asunto;})||{}).asunto||'';
-      /* Circulares: correos mandados a una lista larga (cierres entre hoteles, avisos). No son un cliente. */
       h.circular=h.canal==='mail' && ent.some(function(x){return (String(x.para||'').match(/@/g)||[]).length>5;});
       h.pendiente=ult.direccion==='in';
-      /* Si se le contestó desde otro buzón después de su último mensaje, ya no está pendiente. */
       if(h.pendiente && h.correo){ var sal=SALIDAS[h.correo.toLowerCase()]; if(sal && sal>=new Date(ult.fecha).getTime()){ h.pendiente=false; h.otroBuzon=true; } }
       h.busca=(h.nombre+' '+(h.correo||'')+' '+h.asunto+' '+h.ms.map(function(x){return x.texto||'';}).join(' ')).toLowerCase();
       return h;
     }).sort(function(a,b){return new Date(b.fecha)-new Date(a.fecha);});
   }
+  function etapaDe(h){ var e=ETAPAS[h.clave]; return e?e.etapa:'pre_booking'; }
+  function sedeHilo(h){ var e=ETAPAS[h.clave]; return h.sede||(e?e.sede:''); }
+  function est(h){ return ESTADO[h.k]||{}; }
 
-  function visibles(){
-    return HILOS.filter(function(h){
-      if(UBIC && h.sede && UBIC.indexOf(h.sede)<0) return false;
-      if(F.tipo==='circular'){ if(!h.circular) return false; }
-      else{ if(h.circular) return false; if(h.tipo!==F.tipo) return false; }
-      if(F.canal!=='todos' && h.canal!==F.canal) return false;
-      if(F.sede!=='todas' && h.sede!==F.sede) return false;
-      if(F.pend && !h.pendiente) return false;
-      if(F.q && h.busca.indexOf(F.q)<0) return false;
-      return true;
-    });
+  function pasa(h,salvo){
+    var sd=sedeHilo(h);
+    if(UBIC && sd && UBIC.indexOf(sd)<0) return false;
+    if(SEDE_FIJA && sd && sd!==SEDE_FIJA) return false;
+    if(salvo!=='tipo'){
+      if(F.tipo==='descartada'){ if(!est(h).descartado) return false; }
+      else{
+        if(est(h).descartado) return false;
+        if(F.tipo==='circular'){ if(!h.circular) return false; }
+        else{ if(h.circular) return false; if(h.tipo!==F.tipo) return false; }
+      }
+    }
+    if(F.canal!=='todos' && h.canal!==F.canal) return false;
+    if(!SEDE_FIJA && F.sede!=='todas' && sd!==F.sede) return false;
+    if(salvo!=='etapa' && F.etapa!=='todas' && etapaDe(h)!==F.etapa) return false;
+    if(F.area!=='todas'){ var a=est(h).area||''; if(F.area==='sin'?a!=='':a!==F.area) return false; }
+    if(F.pend && !h.pendiente) return false;
+    if(F.q && h.busca.indexOf(F.q)<0) return false;
+    return true;
   }
-
-  function cuenta(fn){ var base=HILOS.filter(function(h){
-      if(UBIC && h.sede && UBIC.indexOf(h.sede)<0) return false;
-      if(F.canal!=='todos' && h.canal!==F.canal) return false;
-      if(F.sede!=='todas' && h.sede!==F.sede) return false;
-      if(F.pend && !h.pendiente) return false;
-      return true; }); return base.filter(fn).length; }
+  function visibles(){ return HILOS.filter(function(h){return pasa(h);}); }
 
   function pintaFiltros(){
-    function chip(grupo,val,txt,n){
+    function chip(grupo,val,txt,n,cls){
       var on=F[grupo]===val;
-      return '<button class="chip" data-g="'+grupo+'" data-v="'+val+'" aria-pressed="'+on+'">'+esc(txt)+(n==null?'':'<span class="n">'+n+'</span>')+'</button>';
+      return '<button class="chip '+(cls||'')+'" data-g="'+grupo+'" data-v="'+val+'" aria-pressed="'+on+'">'+esc(txt)+(n==null?'':'<span class="n">'+n+'</span>')+'</button>';
     }
+    var be=HILOS.filter(function(h){return pasa(h,'etapa');});
+    var e=chip('etapa','todas','Todas las etapas',be.length);
+    ['pre_booking','post_booking','por_llegar','en_casa','post_stay'].forEach(function(k){ e+=chip('etapa',k,ET[k],be.filter(function(h){return etapaDe(h)===k;}).length); });
+    $('etapas').innerHTML=e;
+
+    var bt=HILOS.filter(function(h){return pasa(h,'tipo');});
+    function nt(fn){ return bt.filter(fn).length; }
     var h='';
-    h+=chip('tipo','cliente','Clientes',cuenta(function(x){return !x.circular&&x.tipo==='cliente';}));
-    h+=chip('tipo','grupo','Grupos',cuenta(function(x){return !x.circular&&x.tipo==='grupo';}));
-    h+=chip('tipo','factura','Facturas',cuenta(function(x){return !x.circular&&x.tipo==='factura';}));
-    h+=chip('tipo','proveedor','Proveedores',cuenta(function(x){return !x.circular&&x.tipo==='proveedor';}));
-    h+=chip('tipo','circular','Circulares',cuenta(function(x){return x.circular;}));
+    h+=chip('tipo','cliente','Clientes',nt(function(x){return !est(x).descartado&&!x.circular&&x.tipo==='cliente';}),'s');
+    h+=chip('tipo','grupo','Grupos',nt(function(x){return !est(x).descartado&&!x.circular&&x.tipo==='grupo';}),'s');
+    h+=chip('tipo','factura','Facturas',nt(function(x){return !est(x).descartado&&!x.circular&&x.tipo==='factura';}),'s');
+    h+=chip('tipo','proveedor','Proveedores',nt(function(x){return !est(x).descartado&&!x.circular&&x.tipo==='proveedor';}),'s');
+    h+=chip('tipo','circular','Circulares',nt(function(x){return !est(x).descartado&&x.circular;}),'s');
+    h+=chip('tipo','descartada','Descartadas',nt(function(x){return est(x).descartado;}),'s');
     h+='<span class="sep" aria-hidden="true"></span>';
-    h+=chip('canal','todos','Todos los canales')+chip('canal','mail','Correo')+chip('canal','instagram','Instagram');
-    var sedes=['cdmx','puebla'].filter(function(s){return !UBIC||UBIC.indexOf(s)>=0;});
-    if(sedes.length>1){
-      h+='<span class="sep" aria-hidden="true"></span>';
-      h+=chip('sede','todas','Todas las sedes')+chip('sede','cdmx','CDMX')+chip('sede','puebla','Puebla');
+    h+=chip('canal','todos','Todos los canales',null,'s')+chip('canal','mail','Correo',null,'s')+chip('canal','instagram','Instagram',null,'s');
+    if(!SEDE_FIJA){
+      var sedes=['cdmx','puebla'].filter(function(s){return !UBIC||UBIC.indexOf(s)>=0;});
+      if(sedes.length>1){ h+='<span class="sep" aria-hidden="true"></span>'+chip('sede','todas','Todas las sedes',null,'s')+chip('sede','cdmx','CDMX',null,'s')+chip('sede','puebla','Puebla',null,'s'); }
     }
     h+='<span class="sep" aria-hidden="true"></span>';
-    h+='<button class="chip" id="bPend" aria-pressed="'+F.pend+'">Sin contestar</button>';
+    h+='<select class="sel" id="fArea" aria-label="Área asignada"><option value="todas">Todas las áreas</option><option value="sin">Sin asignar</option>'
+      +Object.keys(AREAS).map(function(k){return '<option value="'+k+'">'+AREAS[k]+'</option>';}).join('')+'</select>';
+    h+='<button class="chip s" id="bPend" aria-pressed="'+F.pend+'">Sin contestar</button>';
     h+='<input class="busca" id="q" type="search" placeholder="Buscar nombre, correo o texto" aria-label="Buscar" value="'+esc(F.q)+'">';
-    $('filtros').innerHTML=h;
+    $('filtros').innerHTML=h; $('fArea').value=F.area;
   }
 
   function pintaLista(){
     var v=visibles();
     if(!v.length){ $('lista').innerHTML='<div class="vacio">No hay conversaciones con estos filtros.</div>'; return; }
     $('lista').innerHTML=v.slice(0,300).map(function(h){
-      var u=h.ultimo, pre=(u.direccion==='out'?'Tú: ':'')+(u.texto||u.asunto||'');
+      var u=h.ultimo, pre=(u.direccion==='out'?'Tú: ':'')+(u.texto||u.asunto||''), a=est(h).area;
       return '<button class="fila" data-k="'+esc(h.k)+'" aria-current="'+(SEL===h.k)+'">'
         +'<div class="l1"><span class="nom">'+esc(h.nombre)+'</span><span class="hace">'+esc(hace(h.fecha))+'</span></div>'
         +'<div class="txt">'+esc(pre)+'</div>'
-        +'<div class="tags"><span class="tag '+(h.canal==='instagram'?'ig':'mail')+'">'+(h.canal==='instagram'?'Instagram':'Correo')+'</span>'
+        +'<div class="tags"><span class="tag et">'+esc(ET[etapaDe(h)])+'</span>'
+        +'<span class="tag '+(h.canal==='instagram'?'ig':'mail')+'">'+(h.canal==='instagram'?'Instagram':'Correo')+'</span>'
         +'<span class="tag">'+esc(h.canal==='instagram'?h.buzon:nombreBuzon(h.buzon))+'</span>'
+        +(a?'<span class="tag">'+esc(AREAS[a]||a)+'</span>':'')
         +(h.pendiente?'<span class="tag pend">Sin contestar</span>':'')+'</div></button>';
     }).join('')+(v.length>300?'<div class="vacio">Se muestran las 300 más recientes. Usa el buscador para encontrar las demás.</div>':'');
   }
 
+  function hiloSel(){ return HILOS.filter(function(x){return x.k===SEL;})[0]; }
+
   function pintaChat(){
-    var h=HILOS.filter(function(x){return x.k===SEL;})[0];
+    var h=hiloSel();
     if(!h){ $('chat').innerHTML='<div class="vacio">Elige una conversación de la lista.</div>'; $('ficha').innerHTML=''; return; }
     var canal=h.canal==='instagram'?'Instagram':'Correo';
     var html='<div class="cab"><button class="volver" id="bVolver">Volver a la lista</button><h2>'+esc(h.nombre)+'</h2>'
-      +'<div class="sub">'+esc(canal)+' · '+esc(h.canal==='instagram'?h.buzon:h.buzon)+(h.asunto?' · '+esc(h.asunto):'')+'</div></div><div class="msgs" id="msgs">';
+      +'<div class="sub">'+esc(canal)+' · '+esc(h.buzon)+(h.asunto?' · '+esc(h.asunto):'')+'</div></div><div class="msgs" id="msgs">';
     h.ms.forEach(function(m){
       var quien=m.direccion==='out'?'Casa Pepe':(m.de_nombre||m.de_email||'');
+      var c=CUERPOS[m.id];
       html+='<div class="m '+(m.direccion==='out'?'out':'in')+'"><div class="meta">'+esc(quien)+' · '+esc(canal)+' · '+esc(fechaLarga(m.fecha))+'</div>'
         +(m.asunto&&h.canal==='mail'?'<div class="asu">'+esc(m.asunto)+'</div>':'')
-        +esc(m.texto||'(sin texto)')+(h.canal==='mail'&&m.texto?'…':'')+'</div>';
+        +'<div id="t-'+esc(m.id)+'">'+esc(c?c.texto:(m.texto||'(sin texto)'))+(h.canal==='mail'&&!c?'…':'')+'</div>'
+        +(c&&c.adjuntos&&c.adjuntos.length?'<div class="meta" style="margin:6px 0 0">Adjuntos: '+esc(c.adjuntos.join(', '))+'</div>':'')+'</div>';
     });
-    html+='</div><div class="pie">Por ahora esta pantalla es de lectura. Para contestar, hazlo en '+(h.canal==='instagram'?'Instagram':'el buzón '+esc(h.buzon))+'. Del correo se muestra el inicio de cada mensaje.</div>';
+    html+='</div>';
+    if(h.canal==='mail' && h.ultEnt){
+      html+='<div class="resp"><label class="nota" for="rTxt">Tu respuesta sale por correo desde '+esc(h.buzon)+' a '+esc(h.correo||'')+'</label>'
+        +'<textarea id="rTxt" placeholder="Escribe la respuesta"></textarea>'
+        +'<div class="fila-b"><button class="btn" id="bEnviar">Enviar correo</button><span class="nota" id="rNota" role="status"></span></div></div>';
+    }else{
+      html+='<div class="pie">'+(h.canal==='instagram'?'Los mensajes de Instagram todavía se contestan desde Instagram.':'Esta conversación no tiene un mensaje recibido al que contestar.')+'</div>';
+    }
     $('chat').innerHTML=html;
     var ms=$('msgs'); ms.scrollTop=ms.scrollHeight;
-    var prim=h.ms[0];
-    $('ficha').innerHTML='<h3>Contacto</h3>'
+    pintaFicha(h);
+    if(h.canal==='mail') completos(h);
+  }
+
+  async function completos(h){
+    var faltan=h.ms.filter(function(m){return !CUERPOS[m.id];}).slice(-12);
+    await Promise.all(faltan.map(async function(m){
+      var r=await fn({accion:'leer',id:m.id});
+      if(r&&r.ok){ CUERPOS[m.id]={texto:r.texto||'(sin texto)',adjuntos:r.adjuntos||[]};
+        var el=document.getElementById('t-'+m.id);
+        if(el && SEL===h.k){ el.textContent=CUERPOS[m.id].texto; if(r.adjuntos&&r.adjuntos.length){ var d=document.createElement('div'); d.className='meta'; d.style.margin='6px 0 0'; d.textContent='Adjuntos: '+r.adjuntos.join(', '); el.parentNode.appendChild(d); } }
+      }
+    }));
+  }
+
+  function tarjetaReserva(x,boton){
+    return '<div class="sug"><b>'+esc(x.nombre||'Sin nombre')+'</b>'+esc(nombreSede(x.sede))+' · '+esc(dia(x.checkin))+' al '+esc(dia(x.checkout))
+      +(x.email?'<br>'+esc(x.email):'')+'<br>Reserva '+esc(x.reservation_id)
+      +(boton?'<br><button class="btn" data-asoc="'+esc(x.sede)+'|'+esc(x.reservation_id)+'">Es esta persona</button>':'')+'</div>';
+  }
+
+  function pintaFicha(h){
+    var e=ETAPAS[h.clave], s=est(h), canal=h.canal==='instagram'?'Instagram':'Correo';
+    var x='<h3>Huésped</h3>'
       +'<div class="dato"><b>Nombre</b>'+esc(h.nombre)+'</div>'
       +(h.correo?'<div class="dato"><b>Correo</b>'+esc(h.correo)+'</div>':'')
-      +'<div class="dato"><b>Canal</b>'+esc(canal)+'</div>'
-      +'<div class="dato"><b>Entró por</b>'+esc(h.buzon)+'</div>'
-      +'<div class="dato"><b>Sede</b>'+esc(nombreSede(h.sede))+'</div>'
-      +(h.otroBuzon?'<div class="dato"><b>Respuesta</b>Se le contestó desde otro buzón</div>':'')
-      +'<div class="dato"><b>Mensajes</b>'+h.ms.length+' · desde '+esc(fechaLarga(prim.fecha))+'</div>'
-      +'<div class="dato"><b>Reserva</b>'+(prim.reservation_id?esc(prim.reservation_id):'Todavía no se enlaza con la reserva')+'</div>';
+      +'<div class="dato"><b>Etapa</b>'+esc(ET[etapaDe(h)])+'</div>'
+      +'<div class="dato"><b>Entró por</b>'+esc(canal)+' · '+esc(h.buzon)+'</div>'
+      +(h.otroBuzon?'<div class="dato"><b>Respuesta</b>Se le contestó desde otro buzón</div>':'');
+    if(e){
+      x+='<div class="dato"><b>Reserva'+(e.manual?' · asociada a mano':'')+'</b>'+esc(e.nombre||'')+'<br>'+esc(nombreSede(e.sede))+' · '+esc(dia(e.checkin))+' al '+esc(dia(e.checkout))+'<br>'+esc(e.reservation_id)+(e.fuente?' · '+esc(e.fuente):'')
+        +(e.manual?'<br><button class="btn g" id="bQuitar" style="margin-top:8px;min-height:40px">Quitar la asociación</button>':'')+'</div>';
+    }else{
+      x+='<div class="dato"><b>Reserva</b>No hay una reserva con este '+(h.canal==='instagram'?'usuario':'correo')+'.<div id="sugs" class="nota" style="margin-top:6px">Buscando parecidos…</div>'
+        +'<input type="search" id="bRes" placeholder="Buscar reserva por nombre o correo" aria-label="Buscar reserva"><div id="resB"></div></div>';
+    }
+    x+='<div class="acc"><label class="nota" for="sArea">Asignar a un área</label><select class="sel" id="sArea"><option value="">Sin asignar</option>'
+      +Object.keys(AREAS).map(function(k){return '<option value="'+k+'"'+(s.area===k?' selected':'')+'>'+AREAS[k]+'</option>';}).join('')+'</select>'
+      +(PUEDE_DESC?'<button class="btn g" id="bDesc">'+(s.descartado?'Recuperar la conversación':'Descartar la conversación')+'</button>':'')+'<span class="nota" id="fNota" role="status"></span></div>';
+    $('ficha').innerHTML=x;
+    if(!e) sugerir(h);
+  }
+
+  async function sugerir(h){
+    var el=$('sugs'); if(!el) return;
+    try{
+      var r=await rpc('conv_sugerir',{p_nombre:h.nombreBusca||'',p_sede:SEDE_FIJA||null});
+      if(SEL!==h.k||!$('sugs')) return;
+      $('sugs').innerHTML=(r&&r.length)?'Puede ser una de estas personas:'+r.map(function(x){return tarjetaReserva(x,true);}).join(''):'No encontré a nadie parecido entre las reservas.';
+    }catch(_){ if($('sugs')) $('sugs').textContent=''; }
   }
 
   function pinta(){ pintaFiltros(); pintaLista(); pintaChat(); }
 
-  $('filtros').addEventListener('click',function(e){
+  function clic(e){
     var b=e.target.closest('button'); if(!b) return;
-    if(b.id==='bPend') F.pend=!F.pend; else F[b.dataset.g]=b.dataset.v;
+    if(b.id==='bPend') F.pend=!F.pend; else if(b.dataset.g) F[b.dataset.g]=b.dataset.v; else return;
     pintaFiltros(); pintaLista();
-  });
+  }
+  $('etapas').addEventListener('click',clic);
+  $('filtros').addEventListener('click',clic);
+  $('filtros').addEventListener('change',function(e){ if(e.target.id==='fArea'){ F.area=e.target.value; pintaFiltros(); pintaLista(); } });
   $('filtros').addEventListener('input',function(e){
     if(e.target.id!=='q') return;
     F.q=e.target.value.toLowerCase().trim(); pintaLista();
@@ -266,16 +367,63 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     var b=e.target.closest('.fila'); if(!b) return;
     SEL=b.dataset.k; $('app').classList.add('abierto'); pintaLista(); pintaChat();
   });
-  $('chat').addEventListener('click',function(e){
-    if(e.target.id==='bVolver'){ $('app').classList.remove('abierto'); }
+  $('chat').addEventListener('click',async function(e){
+    if(e.target.id==='bVolver'){ $('app').classList.remove('abierto'); return; }
+    if(e.target.id!=='bEnviar') return;
+    var h=hiloSel(), t=$('rTxt').value.trim(), n=$('rNota');
+    if(!h||!h.ultEnt) return;
+    if(t.length<2){ n.className='nota mal'; n.textContent='Escribe la respuesta antes de enviar.'; return; }
+    e.target.disabled=true; n.className='nota'; n.textContent='Enviando…';
+    var r=await fn({accion:'responder',id:h.ultEnt.id,texto:t});
+    if(r&&r.ok){
+      var nuevo={id:'tmp'+Date.now(),canal:'mail',buzon:h.buzon,ext_hilo:h.ultEnt.ext_hilo,direccion:'out',de_nombre:'Casa Pepe',para:r.enviado_a,asunto:'',texto:t,fecha:new Date().toISOString(),tipo:h.ultEnt.tipo};
+      CUERPOS[nuevo.id]={texto:t,adjuntos:[]}; h.ms.push(nuevo); h.ultimo=nuevo; h.fecha=nuevo.fecha; h.pendiente=false;
+      pintaLista(); pintaChat(); var n2=$('rNota'); if(n2){ n2.className='nota bien'; n2.textContent='Enviado a '+r.enviado_a+'.'; }
+    }else{ e.target.disabled=false; n.className='nota mal'; n.textContent=(r&&r.error)||'No se pudo enviar.'; }
+  });
+  var tB=null;
+  $('ficha').addEventListener('input',function(e){
+    if(e.target.id!=='bRes') return;
+    clearTimeout(tB); var q=e.target.value.trim();
+    tB=setTimeout(async function(){
+      if(q.length<2){ $('resB').innerHTML=''; return; }
+      try{ var r=await rpc('conv_buscar_reserva',{p_q:q,p_sede:SEDE_FIJA||null}); if($('resB')) $('resB').innerHTML=(r&&r.length)?r.map(function(x){return tarjetaReserva(x,true);}).join(''):'<div class="nota" style="margin-top:6px">Sin resultados.</div>'; }catch(_){}
+    },300);
+  });
+  $('ficha').addEventListener('change',async function(e){
+    if(e.target.id!=='sArea') return;
+    var h=hiloSel(); if(!h) return;
+    try{ await rpc('conv_marcar',{p_hilo:h.k,p_area:e.target.value}); ESTADO[h.k]=Object.assign({},est(h),{hilo:h.k,area:e.target.value||null}); $('fNota').className='nota bien'; $('fNota').textContent='Guardado.'; pintaLista(); }
+    catch(err){ $('fNota').className='nota mal'; $('fNota').textContent='No se pudo guardar.'; }
+  });
+  $('ficha').addEventListener('click',async function(e){
+    var h=hiloSel(); if(!h) return;
+    var b=e.target.closest('button'); if(!b) return;
+    try{
+      if(b.dataset.asoc){
+        var p=b.dataset.asoc.split('|'); b.disabled=true;
+        await rpc('conv_asociar',{p_clave:h.clave,p_sede:p[0],p_reservation_id:p[1]});
+        await traerExtras(); pinta();
+      }else if(b.id==='bQuitar'){
+        await rpc('conv_asociar',{p_clave:h.clave,p_sede:'',p_reservation_id:null});
+        await traerExtras(); pinta();
+      }else if(b.id==='bDesc'){
+        var d=!est(h).descartado;
+        await rpc('conv_marcar',{p_hilo:h.k,p_descartado:d});
+        ESTADO[h.k]=Object.assign({},est(h),{hilo:h.k,descartado:d});
+        if(d){ SEL=null; $('app').classList.remove('abierto'); }
+        pinta();
+      }
+    }catch(err){ var n=$('fNota'); if(n){ n.className='nota mal'; n.textContent='No se pudo guardar: '+err.message; } }
   });
 
   async function cargar(primera){
     try{
-      if(primera){ try{ UBIC=await cpAcceso.ubicaciones(); }catch(_){ UBIC=null; } }
-      HILOS=agrupar(await traer());
-      $('estado').textContent='Últimos '+DIAS+' días · actualizado '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'});
-      if(primera) pinta(); else { pintaFiltros(); pintaLista(); if(SEL) pintaChat(); }
+      if(primera){ try{ UBIC=await cpAcceso.ubicaciones(); }catch(_){ UBIC=null; } try{ PUEDE_DESC=(await rpc('conv_puede_descartar',{}))===true; }catch(_){ PUEDE_DESC=false; } }
+      var r=await Promise.all([traer(),traerExtras()]);
+      HILOS=agrupar(r[0]);
+      $('estado').textContent=(SEDE_FIJA?nombreSede(SEDE_FIJA)+' · ':'')+'Últimos '+DIAS+' días · actualizado '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'});
+      if(primera) pinta(); else { pintaFiltros(); pintaLista(); }
     }catch(err){
       $('estado').textContent='';
       if(primera){
@@ -284,7 +432,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     }
   }
   cargar(true);
-  setInterval(function(){ if(!document.hidden && document.activeElement.id!=='q') cargar(false); },120000);
+  setInterval(function(){ var a=document.activeElement; if(!document.hidden && !(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) cargar(false); },120000);
 })();
 </script>
 </body>
