@@ -108,7 +108,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   var PROY=(new URLSearchParams(location.search).get('proyecto')||'').toLowerCase();
   var SEDE_FIJA=(PROY==='cdmx'||PROY==='puebla')?PROY:'';
   var F={canal:'todos',tipo:'cliente',sede:'todas',etapa:'todas',area:'todas',pend:false,q:''};
-  var PUEDE_DESC=false, HILOS=[], SEL=null, UBIC=null, ETAPAS={}, ESTADO={}, CUERPOS={}, SALIDAS={};
+  var REMIT=[], PUEDE_DESC=false, HILOS=[], SEL=null, UBIC=null, ETAPAS={}, ESTADO={}, CUERPOS={}, SALIDAS={};
   var ET={pre_booking:'Pre-booking',post_booking:'Ya reservó',por_llegar:'A punto de llegar',en_casa:'En casa',post_stay:'Post-stay'};
   var AREAS={front:'Front',reservas:'Reservas',contabilidad:'Contabilidad',ecommerce:'E-commerce',experiencias:'Experiencias'};
 
@@ -117,6 +117,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   function $(id){ return document.getElementById(id); }
   function hdr(){ return {apikey:KEY,Authorization:'Bearer '+sessTok(),'Content-Type':'application/json'}; }
   async function rpc(n,b){ var r=await fetch(SB+'/rest/v1/rpc/'+n,{method:'POST',headers:hdr(),body:JSON.stringify(b||{})}); var j=await r.json().catch(function(){return null;}); if(!r.ok) throw new Error((j&&j.message)||('http '+r.status)); return j; }
+  async function fnR(b){ var r=await fetch(SB+'/functions/v1/conv-responder',{method:'POST',headers:hdr(),body:JSON.stringify(b)}); return await r.json().catch(function(){return {ok:false,error:'Sin respuesta del servidor'};}); }
   async function fn(b){ var r=await fetch(SB+'/functions/v1/conv-portal',{method:'POST',headers:hdr(),body:JSON.stringify(b)}); return await r.json().catch(function(){return {ok:false,error:'Sin respuesta del servidor'};}); }
 
   function hace(f){
@@ -168,18 +169,32 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
       var t=new Date(m.fecha).getTime();
       (String(m.para||'').toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g)||[]).forEach(function(e){ if(!SALIDAS[e]||SALIDAS[e]<t) SALIDAS[e]=t; });
     });
-    ms.forEach(function(m){
-      var k=m.canal+'|'+m.buzon+'|'+(m.ext_hilo||m.id);
-      (mapa[k]=mapa[k]||{k:k,canal:m.canal,buzon:m.buzon,ms:[]}).ms.push(m);
+    /* Un cliente, una conversación: todo lo que escribe la misma persona (mismo correo o mismo usuario de
+       Instagram) va junto, entre por el buzón que entre. Cada hilo se asigna a su persona y se juntan. */
+    var hilos={};
+    ms.forEach(function(m){ var t=m.canal+'|'+m.buzon+'|'+(m.ext_hilo||m.id); (hilos[t]=hilos[t]||[]).push(m); });
+    Object.keys(hilos).forEach(function(t){
+      var l=hilos[t], e=l.filter(function(x){return x.direccion==='in';}), p=e[0], k;
+      if(l[0].canal==='instagram'){ var u=p?(p.de_nombre||''):String(l[0].para||'').split(',')[0].trim(); k='ig:'+u.toLowerCase(); }
+      else{ var c=p?(p.de_email||''):(String(l[0].para||'').toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/)||[''])[0]; k=c?('c:'+c.toLowerCase()):('h:'+t); }
+      var circ=l[0].canal==='mail' && e.some(function(x){return (String(x.para||'').match(/@/g)||[]).length>5;});
+      if(circ) k='h:'+t;
+      var g=(mapa[k]=mapa[k]||{k:k,canal:l[0].canal,buzon:l[0].buzon,ms:[]});
+      l.forEach(function(x){ g.ms.push(x); });
     });
     return Object.keys(mapa).map(function(k){
       var h=mapa[k]; h.ms.sort(function(a,b){return new Date(a.fecha)-new Date(b.fecha);});
       var ult=h.ms[h.ms.length-1], ent=h.ms.filter(function(x){return x.direccion==='in';});
       var ref=ent[0]||h.ms[0];
       h.ultimo=ult; h.fecha=ult.fecha; h.ultEnt=ent[ent.length-1]||null;
+      h.canal=ult.canal; h.buzon=(h.ultEnt||ult).buzon;
+      h.buzones=[]; h.ms.forEach(function(x){ if(h.buzones.indexOf(x.buzon)<0) h.buzones.push(x.buzon); });
+      h.canales=[]; h.ms.forEach(function(x){ if(h.canales.indexOf(x.canal)<0) h.canales.push(x.canal); });
       h.sede=sedeDe(ref);
       h.tipo=(ref.tipo==='factura'||ref.tipo==='proveedor')?ref.tipo:'cliente';
       if(h.tipo==='proveedor' && h.ms.some(function(x){return /cotiza/i.test(x.asunto||'');})) h.tipo='grupo';
+      /* Cotizaciones y consultas de reserva, entren por donde entren, son de e-commerce (Javi, 19-dic). */
+      h.consulta=h.tipo==='grupo' || ent.some(function(x){return /cotiza|quote|tarifa|rate|precio|price|disponib|availab|grupo|group|reserv|booking/i.test((x.asunto||''));});
       if(h.canal==='instagram'){
         var u=ent.length?(ent[0].de_nombre||''):String(ult.para||'').split(',')[0].trim();
         h.nombre='@'+u; h.clave='ig:'+u.toLowerCase(); h.contacto='Instagram de '+h.buzon; h.nombreBusca=u;
@@ -199,6 +214,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   function etapaDe(h){ var e=ETAPAS[h.clave]; return e?e.etapa:'pre_booking'; }
   function sedeHilo(h){ var e=ETAPAS[h.clave]; return h.sede||(e?e.sede:''); }
   function est(h){ return ESTADO[h.k]||{}; }
+  function areaDe(h){ var a=est(h).area; if(a) return a; return (h.consulta && !h.circular && etapaDe(h)==='pre_booking')?'ecommerce':''; }
 
   function pasa(h,salvo){
     var sd=sedeHilo(h);
@@ -212,10 +228,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
         else{ if(h.circular) return false; if(h.tipo!==F.tipo) return false; }
       }
     }
-    if(F.canal!=='todos' && h.canal!==F.canal) return false;
+    if(F.canal!=='todos' && h.canales.indexOf(F.canal)<0) return false;
     if(!SEDE_FIJA && F.sede!=='todas' && sd!==F.sede) return false;
     if(salvo!=='etapa' && F.etapa!=='todas' && etapaDe(h)!==F.etapa) return false;
-    if(F.area!=='todas'){ var a=est(h).area||''; if(F.area==='sin'?a!=='':a!==F.area) return false; }
+    if(F.area!=='todas'){ var a=areaDe(h); if(F.area==='sin'?a!=='':a!==F.area) return false; }
     if(F.pend && !h.pendiente) return false;
     if(F.q && h.busca.indexOf(F.q)<0) return false;
     return true;
@@ -259,13 +275,13 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     var v=visibles();
     if(!v.length){ $('lista').innerHTML='<div class="vacio">No hay conversaciones con estos filtros.</div>'; return; }
     $('lista').innerHTML=v.slice(0,300).map(function(h){
-      var u=h.ultimo, pre=(u.direccion==='out'?'Tú: ':'')+(u.texto||u.asunto||''), a=est(h).area;
+      var u=h.ultimo, pre=(u.direccion==='out'?'Tú: ':'')+(u.texto||u.asunto||''), a=areaDe(h);
       return '<button class="fila" data-k="'+esc(h.k)+'" aria-current="'+(SEL===h.k)+'">'
         +'<div class="l1"><span class="nom">'+esc(h.nombre)+'</span><span class="hace">'+esc(hace(h.fecha))+'</span></div>'
         +'<div class="txt">'+esc(pre)+'</div>'
         +'<div class="tags"><span class="tag et">'+esc(ET[etapaDe(h)])+'</span>'
-        +'<span class="tag '+(h.canal==='instagram'?'ig':'mail')+'">'+(h.canal==='instagram'?'Instagram':'Correo')+'</span>'
-        +'<span class="tag">'+esc(h.canal==='instagram'?h.buzon:nombreBuzon(h.buzon))+'</span>'
+        +h.canales.map(function(c){return '<span class="tag '+(c==='instagram'?'ig':'mail')+'">'+(c==='instagram'?'Instagram':'Correo')+'</span>';}).join('')
+        +h.buzones.map(function(b){return '<span class="tag">'+esc(nombreBuzon(b))+'</span>';}).join('')
         +(a?'<span class="tag">'+esc(AREAS[a]||a)+'</span>':'')
         +(h.pendiente?'<span class="tag pend">Sin contestar</span>':'')+'</div></button>';
     }).join('')+(v.length>300?'<div class="vacio">Se muestran las 300 más recientes. Usa el buscador para encontrar las demás.</div>':'');
@@ -278,36 +294,71 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     if(!h){ $('chat').innerHTML='<div class="vacio">Elige una conversación de la lista.</div>'; $('ficha').innerHTML=''; return; }
     var canal=h.canal==='instagram'?'Instagram':'Correo';
     var html='<div class="cab"><button class="volver" id="bVolver">Volver a la lista</button><h2>'+esc(h.nombre)+'</h2>'
-      +'<div class="sub">'+esc(canal)+' · '+esc(h.buzon)+(h.asunto?' · '+esc(h.asunto):'')+'</div></div><div class="msgs" id="msgs">';
+      +'<div class="sub">'+h.ms.length+' mensajes · entró por '+esc(h.buzones.map(nombreBuzon).join(', '))+'</div></div><div class="msgs" id="msgs">';
     h.ms.forEach(function(m){
       var quien=m.direccion==='out'?'Casa Pepe':(m.de_nombre||m.de_email||'');
       var c=CUERPOS[m.id];
-      html+='<div class="m '+(m.direccion==='out'?'out':'in')+'"><div class="meta">'+esc(quien)+' · '+esc(canal)+' · '+esc(fechaLarga(m.fecha))+'</div>'
-        +(m.asunto&&h.canal==='mail'?'<div class="asu">'+esc(m.asunto)+'</div>':'')
-        +'<div id="t-'+esc(m.id)+'">'+esc(c?c.texto:(m.texto||'(sin texto)'))+(h.canal==='mail'&&!c?'…':'')+'</div>'
+      var cm=m.canal==='instagram'?'Instagram':'Correo';
+      html+='<div class="m '+(m.direccion==='out'?'out':'in')+'"><div class="meta">'+esc(quien)+' · '+esc(cm)+' · '+esc(nombreBuzon(m.direccion==='out'&&m.de_email?m.de_email:m.buzon))+' · '+esc(fechaLarga(m.fecha))+'</div>'
+        +(m.asunto&&m.canal==='mail'?'<div class="asu">'+esc(m.asunto)+'</div>':'')
+        +'<div id="t-'+esc(m.id)+'">'+(c?cuerpoHtml(c.texto):esc(m.texto||'(sin texto)')+(m.canal==='mail'?'…':''))+'</div>'
         +(c&&c.adjuntos&&c.adjuntos.length?'<div class="meta" style="margin:6px 0 0">Adjuntos: '+esc(c.adjuntos.join(', '))+'</div>':'')+'</div>';
     });
     html+='</div>';
-    if(h.canal==='mail' && h.ultEnt){
-      html+='<div class="resp"><label class="nota" for="rTxt">Tu respuesta sale por correo desde '+esc(h.buzon)+' a '+esc(h.correo||'')+'</label>'
+    var uMail=null; h.ms.forEach(function(x){ if(x.canal==='mail'&&x.direccion==='in') uMail=x; }); h.ultMail=uMail;
+    if(uMail){
+      var ops=REMIT.slice(); var pref=ops.indexOf(uMail.buzon)>=0?uMail.buzon:(ops[0]||'');
+      html+='<div class="resp">'
+        +(ops.length?'<div class="fila-b"><label class="nota" for="rDesde">Responder desde</label><select class="sel" id="rDesde">'+ops.map(function(o){return '<option value="'+esc(o)+'"'+(o===pref?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>'
+          +'<label class="nota" for="rCc">Con copia a</label><input class="busca" id="rCc" type="text" style="max-width:none;flex:1 1 220px" placeholder="correos de la casa, separados por coma"></div>'
+          +'<div class="nota" id="rAviso"></div>'
+        :'<div class="nota mal">Tu usuario no tiene un buzón de Casa Pepe desde el que escribir.</div>')
+        +'<label class="nota" for="rTxt">Respuesta por correo a '+esc(h.correo||'')+', sobre «'+esc(uMail.asunto||'sin asunto')+'»</label>'
         +'<textarea id="rTxt" placeholder="Escribe la respuesta"></textarea>'
         +'<div class="fila-b"><button class="btn" id="bEnviar">Enviar correo</button><span class="nota" id="rNota" role="status"></span></div></div>';
     }else{
-      html+='<div class="pie">'+(h.canal==='instagram'?'Los mensajes de Instagram todavía se contestan desde Instagram.':'Esta conversación no tiene un mensaje recibido al que contestar.')+'</div>';
+      html+='<div class="pie">'+(h.canales.indexOf('instagram')>=0?'Los mensajes de Instagram todavía se contestan desde Instagram.':'Esta conversación no tiene un mensaje recibido al que contestar.')+'</div>';
     }
     $('chat').innerHTML=html;
     var ms=$('msgs'); ms.scrollTop=ms.scrollHeight;
     pintaFicha(h);
-    if(h.canal==='mail') completos(h);
+    avisoCopia(h);
+    if(h.canales.indexOf('mail')>=0) completos(h);
   }
 
+  /* Limpia un correo para leer solo lo que la persona escribió: fuera marcas de imagen, enlaces kilométricos y
+     avisos legales; y lo que viene citado de correos anteriores se separa para mostrarlo plegado. */
+  function limpia(t){
+    t=String(t||'').replace(/\r/g,'');
+    t=t.replace(/\[(image|cid|imagen)[^\]]*\]/gi,'').replace(/<(https?:\/\/[^>\s]{60,})>/g,'').replace(/https?:\/\/\S{90,}/g,'[enlace]')
+       .replace(/[\u200b\u200c\u200d\ufeff\u00ad]/g,'').replace(/[ \t]+\n/g,'\n');
+    var ls=t.split('\n'), corte=-1;
+    var marca=/^(El .{5,90} escribi[oó]:|On .{5,90} wrote:|Le .{5,90} a écrit ?:|Am .{5,90} schrieb.*:|-{2,} ?(Original Message|Mensaje original|Forwarded message|Mensaje reenviado) ?-{2,}|_{10,}|De: .+|From: .+@.+|Enviado desde mi .+|Sent from my .+|Get Outlook for .+|Obtener Outlook para .+)$/i;
+    for(var i=0;i<ls.length;i++){
+      var l=ls[i].trim();
+      if(marca.test(l)){ if(/^(De|From): /i.test(l) && !/^(Enviado|Sent|Date|Fecha|Para|To|Asunto|Subject)[: ]/i.test((ls[i+1]||'').trim()+(ls[i+2]||'').trim())) continue; corte=i; break; }
+      if(/^>/.test(l) && /^>/.test((ls[i+1]||'').trim())){ corte=i; break; }
+    }
+    var a=(corte>=0?ls.slice(0,corte):ls).join('\n').replace(/\n{3,}/g,'\n\n').trim();
+    var b=corte>=0?ls.slice(corte).join('\n').replace(/\n{3,}/g,'\n\n').trim():'';
+    if(!a && b){ a=b; b=''; }
+    return {a:a,b:b};
+  }
+  function cuerpoHtml(t){
+    var x=limpia(t);
+    return esc(x.a||'(sin texto)')+(x.b?'<details style="margin-top:8px"><summary class="nota" style="cursor:pointer;min-height:32px;display:flex;align-items:center">Ver correos anteriores citados</summary><div class="nota" style="white-space:pre-wrap;margin-top:6px;border-left:3px solid var(--rule-2);padding-left:10px">'+esc(x.b.slice(0,6000))+'</div></details>':'');
+  }
+  function avisoCopia(h){
+    var d=$('rDesde'), a=$('rAviso'); if(!d||!a||!h.ultMail) return;
+    a.textContent=d.value===h.ultMail.buzon?'Sale del mismo buzón al que escribió el cliente.':'El cliente escribió a '+h.ultMail.buzon+'. Ese buzón va en copia para que vean la respuesta.';
+  }
   async function completos(h){
-    var faltan=h.ms.filter(function(m){return !CUERPOS[m.id];}).slice(-12);
+    var faltan=h.ms.filter(function(m){return m.canal==='mail' && !CUERPOS[m.id] && String(m.id).indexOf('tmp')!==0;}).slice(-12);
     await Promise.all(faltan.map(async function(m){
       var r=await fn({accion:'leer',id:m.id});
       if(r&&r.ok){ CUERPOS[m.id]={texto:r.texto||'(sin texto)',adjuntos:r.adjuntos||[]};
         var el=document.getElementById('t-'+m.id);
-        if(el && SEL===h.k){ el.textContent=CUERPOS[m.id].texto; if(r.adjuntos&&r.adjuntos.length){ var d=document.createElement('div'); d.className='meta'; d.style.margin='6px 0 0'; d.textContent='Adjuntos: '+r.adjuntos.join(', '); el.parentNode.appendChild(d); } }
+        if(el && SEL===h.k){ el.innerHTML=cuerpoHtml(CUERPOS[m.id].texto); if(r.adjuntos&&r.adjuntos.length){ var d=document.createElement('div'); d.className='meta'; d.style.margin='6px 0 0'; d.textContent='Adjuntos: '+r.adjuntos.join(', '); el.parentNode.appendChild(d); } }
       }
     }));
   }
@@ -324,7 +375,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
       +'<div class="dato"><b>Nombre</b>'+esc(h.nombre)+'</div>'
       +(h.correo?'<div class="dato"><b>Correo</b>'+esc(h.correo)+'</div>':'')
       +'<div class="dato"><b>Etapa</b>'+esc(ET[etapaDe(h)])+'</div>'
-      +'<div class="dato"><b>Entró por</b>'+esc(canal)+' · '+esc(h.buzon)+'</div>'
+      +'<div class="dato"><b>Entró por</b>'+esc(h.buzones.join(', '))+'</div>'
       +(h.otroBuzon?'<div class="dato"><b>Respuesta</b>Se le contestó desde otro buzón</div>':'');
     if(e){
       x+='<div class="dato"><b>Reserva'+(e.manual?' · asociada a mano':'')+'</b>'+esc(e.nombre||'')+'<br>'+esc(nombreSede(e.sede))+' · '+esc(dia(e.checkin))+' al '+esc(dia(e.checkout))+'<br>'+esc(e.reservation_id)+(e.fuente?' · '+esc(e.fuente):'')
@@ -334,7 +385,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
         +'<input type="search" id="bRes" placeholder="Buscar reserva por nombre o correo" aria-label="Buscar reserva"><div id="resB"></div></div>';
     }
     x+='<div class="acc"><label class="nota" for="sArea">Asignar a un área</label><select class="sel" id="sArea"><option value="">Sin asignar</option>'
-      +Object.keys(AREAS).map(function(k){return '<option value="'+k+'"'+(s.area===k?' selected':'')+'>'+AREAS[k]+'</option>';}).join('')+'</select>'
+      +Object.keys(AREAS).map(function(k){return '<option value="'+k+'"'+(areaDe(h)===k?' selected':'')+'>'+AREAS[k]+'</option>';}).join('')+'</select>'
       +(PUEDE_DESC?'<button class="btn g" id="bDesc">'+(s.descartado?'Recuperar la conversación':'Descartar la conversación')+'</button>':'')+'<span class="nota" id="fNota" role="status"></span></div>';
     $('ficha').innerHTML=x;
     if(!e) sugerir(h);
@@ -358,6 +409,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   }
   $('etapas').addEventListener('click',clic);
   $('filtros').addEventListener('click',clic);
+  $('chat').addEventListener('change',function(e){ if(e.target.id==='rDesde'){ var h=hiloSel(); if(h) avisoCopia(h); } });
   $('filtros').addEventListener('change',function(e){ if(e.target.id==='fArea'){ F.area=e.target.value; pintaFiltros(); pintaLista(); } });
   $('filtros').addEventListener('input',function(e){
     if(e.target.id!=='q') return;
@@ -371,14 +423,15 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     if(e.target.id==='bVolver'){ $('app').classList.remove('abierto'); return; }
     if(e.target.id!=='bEnviar') return;
     var h=hiloSel(), t=$('rTxt').value.trim(), n=$('rNota');
-    if(!h||!h.ultEnt) return;
+    if(!h||!h.ultMail||!$('rDesde')) return;
     if(t.length<2){ n.className='nota mal'; n.textContent='Escribe la respuesta antes de enviar.'; return; }
     e.target.disabled=true; n.className='nota'; n.textContent='Enviando…';
-    var r=await fn({accion:'responder',id:h.ultEnt.id,texto:t});
+    var cc=($('rCc').value||'').split(/[,;\s]+/).filter(Boolean);
+    var r=await fnR({accion:'responder',id:h.ultMail.id,texto:t,desde:$('rDesde').value,cc:cc});
     if(r&&r.ok){
-      var nuevo={id:'tmp'+Date.now(),canal:'mail',buzon:h.buzon,ext_hilo:h.ultEnt.ext_hilo,direccion:'out',de_nombre:'Casa Pepe',para:r.enviado_a,asunto:'',texto:t,fecha:new Date().toISOString(),tipo:h.ultEnt.tipo};
+      var nuevo={id:'tmp'+Date.now(),canal:'mail',buzon:h.ultMail.buzon,ext_hilo:h.ultMail.ext_hilo,direccion:'out',de_nombre:'Casa Pepe',de_email:r.desde,para:r.enviado_a,asunto:'',texto:t,fecha:new Date().toISOString(),tipo:h.ultMail.tipo};
       CUERPOS[nuevo.id]={texto:t,adjuntos:[]}; h.ms.push(nuevo); h.ultimo=nuevo; h.fecha=nuevo.fecha; h.pendiente=false;
-      pintaLista(); pintaChat(); var n2=$('rNota'); if(n2){ n2.className='nota bien'; n2.textContent='Enviado a '+r.enviado_a+'.'; }
+      pintaLista(); pintaChat(); var n2=$('rNota'); if(n2){ n2.className='nota bien'; n2.textContent='Enviado a '+r.enviado_a+' desde '+r.desde+(r.cc&&r.cc.length?', con copia a '+r.cc.join(', '):'')+'.'; }
     }else{ e.target.disabled=false; n.className='nota mal'; n.textContent=(r&&r.error)||'No se pudo enviar.'; }
   });
   var tB=null;
@@ -419,7 +472,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 
   async function cargar(primera){
     try{
-      if(primera){ try{ UBIC=await cpAcceso.ubicaciones(); }catch(_){ UBIC=null; } try{ PUEDE_DESC=(await rpc('conv_puede_descartar',{}))===true; }catch(_){ PUEDE_DESC=false; } }
+      if(primera){ try{ UBIC=await cpAcceso.ubicaciones(); }catch(_){ UBIC=null; } try{ PUEDE_DESC=(await rpc('conv_puede_descartar',{}))===true; }catch(_){ PUEDE_DESC=false; } try{ var rr=await fnR({accion:'remitentes'}); REMIT=(rr&&rr.ok&&rr.remitentes)||[]; }catch(_){ REMIT=[]; } }
       var r=await Promise.all([traer(),traerExtras()]);
       HILOS=agrupar(r[0]);
       $('estado').textContent=(SEDE_FIJA?nombreSede(SEDE_FIJA)+' · ':'')+'Últimos '+DIAS+' días · actualizado '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'});
