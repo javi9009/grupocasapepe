@@ -107,9 +107,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   var DIAS=30;
   var PROY=(new URLSearchParams(location.search).get('proyecto')||'').toLowerCase();
   var SEDE_FIJA=(PROY==='cdmx'||PROY==='puebla')?PROY:'';
-  var F={canal:'todos',tipo:'cliente',sede:'todas',etapa:'todas',area:'todas',pend:false,q:''};
-  var REMIT=[], PUEDE_DESC=false, HILOS=[], SEL=null, UBIC=null, ETAPAS={}, ESTADO={}, CUERPOS={}, SALIDAS={};
+  var F={vista:'activas',canal:'todos',tipo:'cliente',sede:'todas',etapa:'todas',area:'todas',pend:false,q:''};
+  var REMIT=[], PUEDE_DESC=false, HILOS=[], SEL=null, UBIC=null, ETAPAS={}, ESTADO={}, LECT={}, YO='', CUERPOS={}, SALIDAS={};
   var ET={pre_booking:'Pre-booking',post_booking:'Ya reservó',por_llegar:'A punto de llegar',en_casa:'En casa',post_stay:'Post-stay'};
+  var COPIAS=[['recepcion.cdmx@casapepe.mx','Recepción CDMX'],['recepcion.puebla@casapepe.mx','Recepción Puebla'],['ecommerce@casapepe.mx','E-commerce y reservas'],['hola.cdmx@casapepe.mx','Jefa de front CDMX'],['hola.puebla@casapepe.mx','Gerencia operativa'],['contabilidad@casapepe.mx','Contabilidad'],['pagos@casapepe.mx','Tesorería'],['administracion.puebla@casapepe.mx','Administración Puebla'],['javi@casapepe.mx','Dirección']];
   var AREAS={front:'Front',reservas:'Reservas',contabilidad:'Contabilidad',ecommerce:'E-commerce',experiencias:'Experiencias'};
 
   function sessTok(){ try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k&&/sb-.*-auth-token/.test(k)){ var v=JSON.parse(localStorage.getItem(k)||'null'); var s=v&&(v.currentSession||v); if(s&&s.access_token) return s.access_token; } } }catch(e){} return ''; }
@@ -159,6 +160,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     try{
       var r=await fetch(SB+'/rest/v1/conv_hilo_estado?select=hilo,descartado,area&limit=5000',{headers:{apikey:KEY,Authorization:'Bearer '+sessTok()}});
       if(r.ok){ ESTADO={}; (await r.json()).forEach(function(x){ ESTADO[x.hilo]=x; }); }
+    }catch(_){}
+    try{
+      var l=await fetch(SB+'/rest/v1/conv_lecturas?select=hilo,email,nombre,leido_at&order=leido_at.desc&limit=5000',{headers:{apikey:KEY,Authorization:'Bearer '+sessTok()}});
+      if(l.ok){ LECT={}; (await l.json()).forEach(function(x){ (LECT[x.hilo]=LECT[x.hilo]||[]).push(x); }); }
     }catch(_){}
   }
 
@@ -222,12 +227,24 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   function etapaDe(h){ var e=ETAPAS[h.clave]; return e?e.etapa:'pre_booking'; }
   function sedeHilo(h){ var e=ETAPAS[h.clave]; return h.sede||(e?e.sede:''); }
   function est(h){ return ESTADO[h.k]||{}; }
+  /* Leído = alguien del equipo abrió la conversación después del último mensaje del cliente. */
+  function lectores(h){ var t=h.ultEnt?new Date(h.ultEnt.fecha).getTime():0; return (LECT[h.k]||[]).filter(function(x){ return new Date(x.leido_at).getTime()>=t; }); }
+  function quienLeyo(h){ var l=lectores(h); if(!l.length) return ''; var x=l[l.length-1]; return (x.nombre||x.email.split('@')[0])+(l.length>1?' y '+(l.length-1)+' más':''); }
+  function situacion(h){ if(!h.pendiente) return 'contestado'; return lectores(h).length?'leido':'sinleer'; }
+  /* Activa = hay algo que atender o acaba de moverse. Lo demás va a Archivadas: clientes que ya se fueron,
+     temas resueltos o correos viejos que nadie va a contestar ya (Javi, 19-dic). */
+  function activa(h){
+    var dias=(Date.now()-new Date(h.fecha).getTime())/86400000;
+    if(h.pendiente) return dias<=14;
+    return dias<=2;
+  }
   function areaDe(h){ var a=est(h).area; if(a) return a; if(h.circular) return ''; if(h.tipo==='proveedor'||h.tipo==='factura') return 'contabilidad'; return (h.consulta && etapaDe(h)==='pre_booking')?'ecommerce':''; }
 
   function pasa(h,salvo){
     var sd=sedeHilo(h);
     if(UBIC && sd && UBIC.indexOf(sd)<0) return false;
     if(SEDE_FIJA && sd && sd!==SEDE_FIJA) return false;
+    if(F.tipo!=='descartada' && salvo!=='vista'){ if(F.vista==='activas'?!activa(h):activa(h)) return false; }
     if(salvo!=='tipo'){
       if(F.tipo==='descartada'){ if(!est(h).descartado) return false; }
       else{
@@ -251,8 +268,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
       var on=F[grupo]===val;
       return '<button class="chip '+(cls||'')+'" data-g="'+grupo+'" data-v="'+val+'" aria-pressed="'+on+'">'+esc(txt)+(n==null?'':'<span class="n">'+n+'</span>')+'</button>';
     }
+    var bv=HILOS.filter(function(h){return pasa(h,'vista');});
+    var e=chip('vista','activas','Activas',bv.filter(activa).length)+chip('vista','archivadas','Archivadas',bv.filter(function(h){return !activa(h);}).length)+'<span class="sep" aria-hidden="true"></span>';
     var be=HILOS.filter(function(h){return pasa(h,'etapa');});
-    var e=chip('etapa','todas','Todas las etapas',be.length);
+    e+=chip('etapa','todas','Todas las etapas',be.length);
     ['pre_booking','post_booking','por_llegar','en_casa','post_stay'].forEach(function(k){ e+=chip('etapa',k,ET[k],be.filter(function(h){return etapaDe(h)===k;}).length); });
     $('etapas').innerHTML=e;
 
@@ -285,13 +304,13 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     $('lista').innerHTML=v.slice(0,300).map(function(h){
       var u=h.ultimo, pre=(u.direccion==='out'?'Tú: ':'')+(u.texto||u.asunto||''), a=areaDe(h);
       return '<button class="fila" data-k="'+esc(h.k)+'" aria-current="'+(SEL===h.k)+'">'
-        +'<div class="l1"><span class="nom">'+esc(h.nombre)+'</span><span class="hace">'+esc(hace(h.fecha))+'</span></div>'
+        +'<div class="l1"><span class="nom"'+(situacion(h)==='sinleer'?' style="font-weight:800"':' style="font-weight:500"')+'>'+esc(h.nombre)+'</span><span class="hace">'+esc(hace(h.fecha))+'</span></div>'
         +'<div class="txt">'+esc(pre)+'</div>'
         +'<div class="tags"><span class="tag et">'+esc(ET[etapaDe(h)])+'</span>'
         +h.canales.map(function(c){return '<span class="tag '+(c==='instagram'?'ig':'mail')+'">'+(c==='instagram'?'Instagram':'Correo')+'</span>';}).join('')
         +h.buzones.map(function(b){return '<span class="tag">'+esc(nombreBuzon(b))+'</span>';}).join('')
         +(a?'<span class="tag">'+esc(AREAS[a]||a)+'</span>':'')
-        +(h.pendiente?'<span class="tag pend">Sin contestar</span>':'')+'</div></button>';
+        +(situacion(h)==='sinleer'?'<span class="tag pend">Sin leer</span>':situacion(h)==='leido'?'<span class="tag pend">Leído por '+esc(quienLeyo(h))+' · sin contestar</span>':'<span class="tag">Contestado</span>')+'</div></button>';
     }).join('')+(v.length>300?'<div class="vacio">Se muestran las 300 más recientes. Usa el buscador para encontrar las demás.</div>':'');
   }
 
@@ -318,7 +337,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
       var ops=REMIT.slice(); var pref=ops.indexOf(uMail.buzon)>=0?uMail.buzon:(ops[0]||'');
       html+='<div class="resp">'
         +(ops.length?'<div class="fila-b"><label class="nota" for="rDesde">Responder desde</label><select class="sel" id="rDesde">'+ops.map(function(o){return '<option value="'+esc(o)+'"'+(o===pref?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>'
-          +'<label class="nota" for="rCc">Con copia a</label><input class="busca" id="rCc" type="text" style="max-width:none;flex:1 1 220px" placeholder="correos de la casa, separados por coma"></div>'
+          +'</div><details><summary class="nota" style="cursor:pointer;min-height:40px;display:flex;align-items:center">Con copia a…</summary><div id="rCcs" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0 14px">'
+          +COPIAS.map(function(c){return '<label style="display:flex;align-items:center;gap:8px;min-height:40px;font-size:14px;cursor:pointer"><input type="checkbox" value="'+esc(c[0])+'" style="width:18px;height:18px;accent-color:#137A56"><span>'+esc(c[1])+'</span></label>';}).join('')+'</div></details>'
           +'<div class="nota" id="rAviso"></div>'
         :'<div class="nota mal">Tu usuario no tiene un buzón de Casa Pepe desde el que escribir.</div>')
         +'<label class="nota" for="rTxt">Respuesta por correo a '+esc(h.correo||'')+', sobre «'+esc(uMail.asunto||'sin asunto')+'»</label>'
@@ -383,6 +403,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
       +'<div class="dato"><b>Nombre</b>'+esc(h.nombre)+'</div>'
       +(h.correo?'<div class="dato"><b>Correo</b>'+esc(h.correo)+'</div>':'')
       +'<div class="dato"><b>Etapa</b>'+esc(ET[etapaDe(h)])+'</div>'
+      +'<div class="dato"><b>Estado</b>'+(situacion(h)==='contestado'?'Contestado':situacion(h)==='leido'?'Sin contestar':'Sin leer')+((LECT[h.k]||[]).length?'<br><span class="nota">Lo leyó: '+esc((LECT[h.k]||[]).map(function(x){return (x.nombre||x.email.split('@')[0])+' ('+hace(x.leido_at)+')';}).join(', '))+'</span>':'')+'</div>'
       +'<div class="dato"><b>Entró por</b>'+esc(h.buzones.join(', '))+'</div>'
       +(h.otroBuzon?'<div class="dato"><b>Respuesta</b>Se le contestó desde otro buzón</div>':'');
     if(e){
@@ -425,7 +446,13 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   });
   $('lista').addEventListener('click',function(e){
     var b=e.target.closest('.fila'); if(!b) return;
-    SEL=b.dataset.k; $('app').classList.add('abierto'); pintaLista(); pintaChat();
+    SEL=b.dataset.k; $('app').classList.add('abierto');
+    var hh=hiloSel();
+    if(hh && hh.pendiente && !lectores(hh).some(function(x){return x.email===YO;})){
+      (LECT[hh.k]=LECT[hh.k]||[]).push({hilo:hh.k,email:YO,nombre:'',leido_at:new Date().toISOString()});
+      rpc('conv_leer',{p_hilo:hh.k}).catch(function(){});
+    }
+    pintaLista(); pintaChat();
   });
   $('chat').addEventListener('click',async function(e){
     if(e.target.id==='bVolver'){ $('app').classList.remove('abierto'); return; }
@@ -434,7 +461,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     if(!h||!h.ultMail||!$('rDesde')) return;
     if(t.length<2){ n.className='nota mal'; n.textContent='Escribe la respuesta antes de enviar.'; return; }
     e.target.disabled=true; n.className='nota'; n.textContent='Enviando…';
-    var cc=($('rCc').value||'').split(/[,;\s]+/).filter(Boolean);
+    var cc=Array.prototype.map.call(document.querySelectorAll('#rCcs input:checked'),function(i){return i.value;});
     var r=await fnR({accion:'responder',id:h.ultMail.id,texto:t,desde:$('rDesde').value,cc:cc});
     if(r&&r.ok){
       var nuevo={id:'tmp'+Date.now(),canal:'mail',buzon:h.ultMail.buzon,ext_hilo:h.ultMail.ext_hilo,direccion:'out',de_nombre:'Casa Pepe',de_email:r.desde,para:r.enviado_a,asunto:'',texto:t,fecha:new Date().toISOString(),tipo:h.ultMail.tipo};
@@ -480,7 +507,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 
   async function cargar(primera){
     try{
-      if(primera){ try{ UBIC=await cpAcceso.ubicaciones(); }catch(_){ UBIC=null; } try{ PUEDE_DESC=(await rpc('conv_puede_descartar',{}))===true; }catch(_){ PUEDE_DESC=false; } try{ var rr=await fnR({accion:'remitentes'}); REMIT=(rr&&rr.ok&&rr.remitentes)||[]; }catch(_){ REMIT=[]; } }
+      if(primera){ try{ UBIC=await cpAcceso.ubicaciones(); }catch(_){ UBIC=null; } try{ PUEDE_DESC=(await rpc('conv_puede_descartar',{}))===true; }catch(_){ PUEDE_DESC=false; } try{ var rr=await fnR({accion:'remitentes'}); REMIT=(rr&&rr.ok&&rr.remitentes)||[]; YO=(rr&&rr.yo)||''; }catch(_){ REMIT=[]; } }
       var r=await Promise.all([traer(),traerExtras()]);
       HILOS=agrupar(r[0]);
       $('estado').textContent=(SEDE_FIJA?nombreSede(SEDE_FIJA)+' · ':'')+'Últimos '+DIAS+' días · actualizado '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'});
