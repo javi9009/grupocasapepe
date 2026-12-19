@@ -21,6 +21,11 @@ function b64url(buf: ArrayBuffer | Uint8Array | string): string {
   let s = ""; for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
+function b64(s: string): string {
+  const bytes = new TextEncoder().encode(s);
+  let o = ""; for (const b of bytes) o += String.fromCharCode(b);
+  return btoa(o);
+}
 function deB64url(s: string): string {
   const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
   return new TextDecoder("utf-8").decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
@@ -66,7 +71,7 @@ function textoDe(payload: any): string {
     .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\n{3,}/g, "\n\n").trim();
 }
 const adjuntosDe = (payload: any): string[] => { const a: string[] = []; const w = (p: any) => { if (!p) return; if (p.filename) a.push(p.filename); for (const c of (p.parts || [])) w(c); }; w(payload); return a; };
-const q2047 = (s: string) => /^[\x20-\x7e]*$/.test(s) ? s : "=?UTF-8?B?" + btoa(String.fromCharCode(...new TextEncoder().encode(s))) + "?=";
+const q2047 = (s: string) => /^[\x20-\x7e]*$/.test(s) ? s : "=?UTF-8?B?" + b64(s) + "?=";
 
 async function mensaje(id: string) {
   const r = await fetch(`${SB}/rest/v1/conv_mensajes?id=eq.${encodeURIComponent(id)}&select=id,canal,buzon,ext_id,ext_hilo,direccion,de_email,de_nombre,para,asunto,tipo,property`, { headers: HS }).then((x) => x.json()).catch(() => []);
@@ -84,14 +89,12 @@ async function syncReservas() {
     while (page <= 80) {
       const u = new URL(`${CB}/getReservations`);
       u.searchParams.set("propertyID", pid); u.searchParams.set("checkInFrom", desde); u.searchParams.set("checkInTo", hasta);
-      u.searchParams.set("pageSize", "100"); u.searchParams.set("pageNumber", String(page)); u.searchParams.set("includeGuestsDetails", "true");
+      u.searchParams.set("pageSize", "100"); u.searchParams.set("pageNumber", String(page));
       const j = await fetch(u.toString(), { headers: { Authorization: `Bearer ${key}` } }).then((r) => r.json()).catch(() => ({}));
       const data = Array.isArray(j.data) ? j.data : [];
       if (!data.length) break;
       const filas = data.map((x: any) => {
-        const gl = x.guestList && typeof x.guestList === "object" ? Object.values(x.guestList) as any[] : [];
-        const pr = gl.find((g: any) => g?.isMainGuest) || gl[0] || {};
-        const email = String(x.guestEmail || x.email || pr.guestEmail || "").trim().toLowerCase();
+        const email = String(x.guestEmail || x.email || "").trim().toLowerCase();
         if (email) conMail++;
         return { sede, reservation_id: String(x.reservationID), email: email && email !== "n/a" ? email : null, nombre: x.guestName || "", checkin: x.startDate || null, checkout: x.endDate || null, estado: String(x.status || ""), fuente: x.sourceName || "", updated_at: new Date().toISOString() };
       }).filter((f: any) => f.checkin && f.checkout);
@@ -140,14 +143,11 @@ Deno.serve(async (req) => {
       const para = (hd["reply-to"] || m.de_email).replace(/[\r\n]/g, "");
       let asunto = String(hd["subject"] || m.asunto || "").replace(/[\r\n]/g, " ");
       if (!/^re:/i.test(asunto)) asunto = "Re: " + asunto;
-      const lineas = [
-        `From: Casa Pepe <${m.buzon}>`, `To: ${para}`, `Subject: ${q2047(asunto)}`,
-        hd["message-id"] ? `In-Reply-To: ${hd["message-id"]}` : "", hd["message-id"] ? `References: ${((hd["references"] || "") + " " + hd["message-id"]).trim()}` : "",
-        "MIME-Version: 1.0", 'Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "",
-        btoa(String.fromCharCode(...new TextEncoder().encode(texto))).replace(/(.{76})/g, "$1\r\n"),
-      ].filter((l, i) => l !== "" || i >= 8);
+      const cab = [`From: Casa Pepe <${m.buzon}>`, `To: ${para}`, `Subject: ${q2047(asunto)}`];
+      if (hd["message-id"]) { cab.push(`In-Reply-To: ${hd["message-id"]}`); cab.push(`References: ${((hd["references"] || "") + " " + hd["message-id"]).trim()}`); }
+      cab.push("MIME-Version: 1.0", 'Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "", b64(texto).replace(/(.{76})/g, "$1\r\n"));
       const tkS = await tokenGmail(m.buzon, "https://www.googleapis.com/auth/gmail.send");
-      const env = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", { method: "POST", headers: { Authorization: `Bearer ${tkS}`, "Content-Type": "application/json" }, body: JSON.stringify({ raw: b64url(lineas.join("\r\n")), threadId: m.ext_hilo }) }).then((r) => r.json());
+      const env = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", { method: "POST", headers: { Authorization: `Bearer ${tkS}`, "Content-Type": "application/json" }, body: JSON.stringify({ raw: b64url(cab.join("\r\n")), threadId: m.ext_hilo }) }).then((r) => r.json());
       if (env.error || !env.id) return J({ ok: false, error: "No se pudo enviar: " + (env.error?.message || "sin respuesta de Gmail") });
       await fetch(`${SB}/rest/v1/conv_mensajes?on_conflict=canal,buzon,ext_id`, { method: "POST", headers: { ...HS, Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ canal: "mail", buzon: m.buzon, ext_id: env.id, ext_hilo: env.threadId || m.ext_hilo, direccion: "out", de_email: m.buzon, de_nombre: "Casa Pepe", para, asunto, texto: texto.slice(0, 2000), fecha: new Date().toISOString(), tipo: m.tipo, property: m.property, estado: "abierto", etiquetas: ["conv:" + q.email] }]) });
       return J({ ok: true, enviado_a: para });
@@ -157,3 +157,4 @@ Deno.serve(async (req) => {
     return J({ ok: false, error: String((e as Error).message || e) }, 500);
   }
 });
+
